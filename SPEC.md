@@ -2,7 +2,7 @@
 
 **Status:** new project, not yet scaffolded.
 **Owner/identity:** Cipherwell (GitHub/GitLab `cipherwell`).
-**Working directory:** `$HOME/Documents/deepseek-harness/default-workspace/notezero`
+**Working directory:** the `notezero/` project directory in the local workspace
 **Suggested app ID:** `com.cipherwell.notezero`
 **License:** MIT.
 **Platform:** Android only (Kotlin + Jetpack Compose), minSdk 24, target/compileSdk 36, JDK 17.
