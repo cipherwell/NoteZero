@@ -12,7 +12,7 @@
 | compileSdk / targetSdk / minSdk | 36 / 36 / 24 |
 | Application ID | `com.cipherwell.notezero` |
 
-`local.properties` with `sdk.dir=$HOME/Android/Sdk` is machine-local and gitignored.
+`local.properties` with `sdk.dir=/absolute/path/to/Android/Sdk` is machine-local and gitignored.
 
 ## Debug build
 
