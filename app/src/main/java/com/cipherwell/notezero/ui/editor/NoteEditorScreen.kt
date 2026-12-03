@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,6 +66,10 @@ import com.cipherwell.notezero.ui.locks.LockedNoteGate
 import com.cipherwell.notezero.ui.locks.LockedTarget
 import com.cipherwell.notezero.ui.locks.ReauthDialog
 import com.cipherwell.notezero.ui.locks.rememberLockReauthController
+import com.cipherwell.notezero.ui.sketch.SketchInkRow
+import com.cipherwell.notezero.ui.sketch.SketchToolRow
+import com.cipherwell.notezero.ui.sketch.SketchTool
+import com.cipherwell.notezero.ui.theme.LocalNoteZeroColors
 import com.cipherwell.notezero.ui.theme.NoteZeroSpacing
 import com.cipherwell.notezero.ui.theme.NoteZeroType
 import kotlinx.coroutines.launch
@@ -73,6 +78,14 @@ import kotlinx.coroutines.launch
  * Markdown note editor: source editing with a live block preview, autosave (≈800 ms
  * debounce) and an explicit save when leaving. The preview is rendered from
  * [MarkdownBlockCodec]; checklist taps rewrite the Markdown source (no side table).
+ *
+ * Phase 19 adds a third **Draw** mode next to Edit/Preview: the rendered note is the paper
+ * background and a transparent encrypted vector ink layer overlays the content
+ * ([NoteInkOverlay] inside [MarkdownPreview]'s scroll content). Ink reuses the studio's
+ * `SketchEditorState`/`SketchCanvasDrawing`/palette and is persisted (debounced) through the
+ * repository-owned `NoteRepository.saveSketch` — never as a PNG attachment, cache or file.
+ * Back leaves Draw mode first. Text editing, the keyboard and table actions are disabled
+ * while drawing.
  *
  * The attachment strip sits between the title and the body. Its [AttachmentController]
  * owns the encrypted import/view/export/delete flow and brackets every system picker
@@ -95,9 +108,6 @@ fun NoteEditorScreen(
     attachmentController: AttachmentController? = null,
     /** Injectable only for tests; production uses the device presence prompt. */
     biometricPrompt: LockBiometricPrompt? = null,
-    /** Opened from "Create > Drawing": show the drawing canvas as soon as the note loads. */
-    openDrawingOnStart: Boolean = false,
-    onOpenDrawingConsumed: () -> Unit = {},
 ) {
     val items by repository.items.collectAsStateWithLifecycle()
     val verifiedLockedIds by repository.verifiedLockedIds.collectAsStateWithLifecycle()
@@ -133,9 +143,12 @@ fun NoteEditorScreen(
     }
     var viewingAttachment by remember { mutableStateOf<AttachmentRef?>(null) }
 
-    var previewMode by rememberSaveable { mutableStateOf(false) }
+    var editorMode by rememberSaveable { mutableStateOf(EditorMode.EDIT) }
     var monospace by rememberSaveable { mutableStateOf(false) }
     var showTableDialog by rememberSaveable { mutableStateOf(false) }
+    var showInkClearDialog by rememberSaveable { mutableStateOf(false) }
+    var inkClearedNotice by remember { mutableStateOf(false) }
+    val drawing = editorMode == EditorMode.DRAW
 
     // The body field keeps its own TextFieldValue so the table helpers can insert/edit at
     // the real cursor (a plain String value would always append at the end). External body
@@ -163,6 +176,9 @@ fun NoteEditorScreen(
     fun leave() {
         scope.launch {
             viewModel.saveOnLeave()
+            // Ink is content too: flush the latest layer before the screen closes so a fast
+            // back gesture never loses the last stroke.
+            viewModel.saveInkOnLeave()
             val current = viewModel.state.value
             if (shouldTrashOnLeave(
                     title = current.title,
@@ -171,6 +187,7 @@ fun NoteEditorScreen(
                     loading = current.loading,
                     missing = current.missing,
                     sessionCleared = current.sessionCleared,
+                    hasInk = !current.ink.document.isEmpty,
                 )
             ) {
                 // Never leave a brand-new empty note behind after quick capture is abandoned.
@@ -181,7 +198,16 @@ fun NoteEditorScreen(
         }
     }
 
-    BackHandler { leave() }
+    // Back is layered: leaving Draw mode first, then the editor (phase-19 contract).
+    fun requestBack() {
+        if (editorMode == EditorMode.DRAW) {
+            editorMode = EditorMode.PREVIEW
+        } else {
+            leave()
+        }
+    }
+
+    BackHandler { requestBack() }
 
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
@@ -190,7 +216,7 @@ fun NoteEditorScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(
-                        onClick = { leave() },
+                        onClick = { requestBack() },
                         modifier = Modifier.testTag("editor_back"),
                     ) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back_to_notes))
@@ -210,16 +236,18 @@ fun NoteEditorScreen(
                 },
                 actions = {
                     var menuOpen by remember { mutableStateOf(false) }
-                    // Direct, always-reachable table action (the overflow also exposes the
-                    // row/column edits for the table under the caret).
-                    TextButton(
-                        onClick = { showTableDialog = true },
-                        enabled = !previewMode && !state.loading && !state.sessionCleared,
-                        modifier = Modifier
-                            .heightIn(min = NoteZeroSpacing.minTarget)
-                            .testTag("editor_insert_table"),
-                    ) {
-                        Text(stringResource(R.string.editor_insert_table), style = NoteZeroType.Caption)
+                    // Direct table action, available only while text editing: Draw mode is
+                    // the ink surface and must not expose text/table actions.
+                    if (editorMode == EditorMode.EDIT) {
+                        TextButton(
+                            onClick = { showTableDialog = true },
+                            enabled = !state.loading && !state.sessionCleared,
+                            modifier = Modifier
+                                .heightIn(min = NoteZeroSpacing.minTarget)
+                                .testTag("editor_insert_table"),
+                        ) {
+                            Text(stringResource(R.string.editor_insert_table), style = NoteZeroType.Caption)
+                        }
                     }
                     IconButton(
                         onClick = { menuOpen = true },
@@ -255,7 +283,7 @@ fun NoteEditorScreen(
                                     style = NoteZeroType.Callout,
                                 )
                             },
-                            enabled = !previewMode,
+                            enabled = editorMode == EditorMode.EDIT,
                             onClick = {
                                 menuOpen = false
                                 monospace = !monospace
@@ -266,7 +294,7 @@ fun NoteEditorScreen(
                         val tableAtCaret = MarkdownTableEdit.tableAt(bodyField.text, bodyField.selection.start)
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.editor_table_add_row), style = NoteZeroType.Callout) },
-                            enabled = !previewMode && tableAtCaret != null,
+                            enabled = editorMode == EditorMode.EDIT && tableAtCaret != null,
                             modifier = Modifier.testTag("editor_table_add_row"),
                             onClick = {
                                 menuOpen = false
@@ -275,7 +303,7 @@ fun NoteEditorScreen(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.editor_table_remove_row), style = NoteZeroType.Callout) },
-                            enabled = !previewMode && tableAtCaret?.cursorOnHeaderOrDelimiter == false,
+                            enabled = editorMode == EditorMode.EDIT && tableAtCaret?.cursorOnHeaderOrDelimiter == false,
                             modifier = Modifier.testTag("editor_table_remove_row"),
                             onClick = {
                                 menuOpen = false
@@ -284,7 +312,7 @@ fun NoteEditorScreen(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.editor_table_add_column), style = NoteZeroType.Callout) },
-                            enabled = !previewMode && tableAtCaret != null,
+                            enabled = editorMode == EditorMode.EDIT && tableAtCaret != null,
                             modifier = Modifier.testTag("editor_table_add_column"),
                             onClick = {
                                 menuOpen = false
@@ -293,7 +321,7 @@ fun NoteEditorScreen(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.editor_table_remove_column), style = NoteZeroType.Callout) },
-                            enabled = !previewMode && (tableAtCaret?.columnCount ?: 0) > 1,
+                            enabled = editorMode == EditorMode.EDIT && (tableAtCaret?.columnCount ?: 0) > 1,
                             modifier = Modifier.testTag("editor_table_remove_column"),
                             onClick = {
                                 menuOpen = false
@@ -346,26 +374,41 @@ fun NoteEditorScreen(
                 }
 
                 else -> {
-                    OutlinedTextField(
-                        value = state.title,
-                        onValueChange = viewModel::updateTitle,
-                        placeholder = { Text(stringResource(R.string.common_title), style = NoteZeroType.Heading) },
-                        singleLine = true,
-                        textStyle = NoteZeroType.Heading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.s)
-                            .testTag("editor_title"),
-                    )
+                    if (drawing) {
+                        if (state.title.isNotBlank()) {
+                            Text(
+                                text = state.title,
+                                style = NoteZeroType.Heading,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.s),
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = state.title,
+                            onValueChange = viewModel::updateTitle,
+                            placeholder = { Text(stringResource(R.string.common_title), style = NoteZeroType.Heading) },
+                            singleLine = true,
+                            textStyle = NoteZeroType.Heading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.s)
+                                .testTag("editor_title"),
+                        )
+                    }
 
-                    AttachmentStrip(
-                        controller = attachmentsController,
-                        noteId = itemId,
-                        attachments = attachments,
-                        onOpen = { viewingAttachment = it },
-                        startDrawing = openDrawingOnStart,
-                        onStartDrawingConsumed = onOpenDrawingConsumed,
-                    )
+                    // Draw mode focuses the paper: the strip (non-ink content) stays in
+                    // Edit/Preview, keeping room for the ink canvas on small screens.
+                    if (!drawing) {
+                        AttachmentStrip(
+                            controller = attachmentsController,
+                            noteId = itemId,
+                            attachments = attachments,
+                            onOpen = { viewingAttachment = it },
+                        )
+                    }
 
                     Row(
                         modifier = Modifier
@@ -375,16 +418,25 @@ fun NoteEditorScreen(
                         horizontalArrangement = Arrangement.spacedBy(NoteZeroSpacing.s),
                     ) {
                         FilterChip(
-                            selected = !previewMode,
-                            onClick = { previewMode = false },
+                            selected = editorMode == EditorMode.EDIT,
+                            onClick = { editorMode = EditorMode.EDIT },
                             label = { Text(stringResource(R.string.common_edit), style = NoteZeroType.Caption) },
                             modifier = Modifier.testTag("editor_edit_toggle"),
                         )
                         FilterChip(
-                            selected = previewMode,
-                            onClick = { previewMode = true },
+                            selected = editorMode == EditorMode.PREVIEW,
+                            onClick = { editorMode = EditorMode.PREVIEW },
                             label = { Text(stringResource(R.string.common_preview), style = NoteZeroType.Caption) },
                             modifier = Modifier.testTag("editor_preview_toggle"),
+                        )
+                        FilterChip(
+                            selected = drawing,
+                            onClick = {
+                                inkClearedNotice = false
+                                editorMode = EditorMode.DRAW
+                            },
+                            label = { Text(stringResource(R.string.editor_draw_toggle), style = NoteZeroType.Caption) },
+                            modifier = Modifier.testTag("editor_draw_toggle"),
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
@@ -399,64 +451,206 @@ fun NoteEditorScreen(
                         ConflictBanner(
                             onKeepMine = {
                                 viewModel.overwriteWithLocalDraft()
-                                previewMode = false
+                                editorMode = EditorMode.EDIT
                             },
                             onReload = {
                                 viewModel.reloadLatest()
-                                previewMode = false
+                                editorMode = EditorMode.EDIT
                             },
                         )
                     }
 
-                    if (previewMode) {
-                        val document = remember(state.body) {
-                            runCatching { MarkdownBlockCodec.parse(state.body) }
-                                .getOrDefault(BlockDocument(emptyList()))
-                        }
-                        MarkdownPreview(
-                            document = document,
-                            onToggleCheckItem = viewModel::toggleChecklistItem,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .testTag("editor_preview"),
-                        )
-                    } else {
-                        TextField(
-                            value = bodyField,
-                            onValueChange = { value ->
-                                bodyField = value
-                                viewModel.updateBody(value.text)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .testTag("editor_body"),
-                            textStyle = if (monospace || state.kind == ItemKind.CODE_FILE) {
-                                NoteZeroType.Mono
-                            } else {
-                                NoteZeroType.Body
-                            },
-                            placeholder = {
+                    when (editorMode) {
+                        EditorMode.DRAW -> {
+                            Text(
+                                text = stringResource(R.string.editor_ink_hint),
+                                style = NoteZeroType.Caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                                    .testTag("editor_ink_hint"),
+                            )
+                            if (state.inkSaveStatus == SaveStatus.ERROR) {
                                 Text(
-                                    stringResource(R.string.editor_body_placeholder),
-                                    style = NoteZeroType.Callout,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = stringResource(R.string.editor_ink_save_failed),
+                                    style = NoteZeroType.Caption,
+                                    color = LocalNoteZeroColors.current.dangerText,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                                        .testTag("editor_ink_save_error"),
                                 )
-                            },
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                            ),
-                        )
+                            }
+                            if (inkClearedNotice) {
+                                Text(
+                                    text = stringResource(R.string.editor_ink_cleared),
+                                    style = NoteZeroType.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                                        .testTag("editor_ink_cleared_notice"),
+                                )
+                            }
+                            SketchToolRow(
+                                tool = state.ink.tool,
+                                onToolSelected = viewModel::selectInkTool,
+                                onShapeSelected = viewModel::selectInkShapeKind,
+                            )
+                            SketchInkRow(
+                                ink = state.ink.ink,
+                                width = state.ink.width,
+                                onInk = viewModel::selectInkColor,
+                                onWidth = viewModel::selectInkWidth,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = NoteZeroSpacing.m),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(NoteZeroSpacing.xs),
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        inkClearedNotice = false
+                                        viewModel.undoInk()
+                                    },
+                                    enabled = state.ink.canUndo,
+                                    modifier = Modifier.testTag("editor_ink_undo"),
+                                ) {
+                                    Text(stringResource(R.string.sketch_undo), style = NoteZeroType.Caption)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        inkClearedNotice = false
+                                        viewModel.redoInk()
+                                    },
+                                    enabled = state.ink.canRedo,
+                                    modifier = Modifier.testTag("editor_ink_redo"),
+                                ) {
+                                    Text(stringResource(R.string.sketch_redo), style = NoteZeroType.Caption)
+                                }
+                                TextButton(
+                                    onClick = { showInkClearDialog = true },
+                                    enabled = !state.ink.isEmpty,
+                                    modifier = Modifier.testTag("editor_ink_clear"),
+                                ) {
+                                    Text(stringResource(R.string.editor_ink_clear), style = NoteZeroType.Caption)
+                                }
+                            }
+                            val document = remember(state.body) {
+                                runCatching { MarkdownBlockCodec.parse(state.body) }
+                                    .getOrDefault(BlockDocument(emptyList()))
+                            }
+                            MarkdownPreview(
+                                document = document,
+                                onToggleCheckItem = viewModel::toggleChecklistItem,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("editor_preview"),
+                                inkOverlay = {
+                                    NoteInkOverlay(
+                                        document = state.ink.document,
+                                        tool = state.ink.tool,
+                                        shapeKind = state.ink.shapeKind,
+                                        ink = state.ink.ink,
+                                        width = state.ink.width,
+                                        interactive = true,
+                                        onStroke = { points ->
+                                            inkClearedNotice = false
+                                            viewModel.addInkStroke(points)
+                                        },
+                                        onShape = { start, end ->
+                                            inkClearedNotice = false
+                                            viewModel.addInkShape(start, end)
+                                        },
+                                        onErase = { path ->
+                                            inkClearedNotice = false
+                                            viewModel.eraseInk(path)
+                                        },
+                                        onLasso = { polygon ->
+                                            inkClearedNotice = false
+                                            viewModel.lassoInk(polygon)
+                                        },
+                                        modifier = Modifier.matchParentSize(),
+                                    )
+                                },
+                            )
+                        }
+
+                        EditorMode.PREVIEW -> {
+                            val document = remember(state.body) {
+                                runCatching { MarkdownBlockCodec.parse(state.body) }
+                                    .getOrDefault(BlockDocument(emptyList()))
+                            }
+                            MarkdownPreview(
+                                document = document,
+                                onToggleCheckItem = viewModel::toggleChecklistItem,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("editor_preview"),
+                                inkOverlay = if (state.ink.document.isEmpty) {
+                                    null
+                                } else {
+                                    {
+                                        NoteInkOverlay(
+                                            document = state.ink.document,
+                                            tool = state.ink.tool,
+                                            shapeKind = state.ink.shapeKind,
+                                            ink = state.ink.ink,
+                                            width = state.ink.width,
+                                            interactive = false,
+                                            onStroke = {},
+                                            onShape = { _, _ -> },
+                                            onErase = {},
+                                            onLasso = {},
+                                            modifier = Modifier.matchParentSize(),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+
+                        EditorMode.EDIT -> {
+                            TextField(
+                                value = bodyField,
+                                onValueChange = { value ->
+                                    bodyField = value
+                                    viewModel.updateBody(value.text)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("editor_body"),
+                                textStyle = if (monospace || state.kind == ItemKind.CODE_FILE) {
+                                    NoteZeroType.Mono
+                                } else {
+                                    NoteZeroType.Body
+                                },
+                                placeholder = {
+                                    Text(
+                                        stringResource(R.string.editor_body_placeholder),
+                                        style = NoteZeroType.Callout,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                ),
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 
+    }
     // Full-screen viewer overlay: covers the editor; it is not a second route.
     val openAttachment = viewingAttachment
     if (openAttachment != null && attachments.any { it.id == openAttachment.id }) {
@@ -486,7 +680,45 @@ fun NoteEditorScreen(
             },
         )
     }
+
+    if (showInkClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showInkClearDialog = false },
+            modifier = Modifier.testTag("editor_ink_clear_dialog"),
+            title = { Text(stringResource(R.string.editor_ink_clear), style = NoteZeroType.Heading) },
+            text = { Text(stringResource(R.string.editor_ink_clear_confirm), style = NoteZeroType.Body) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showInkClearDialog = false
+                        viewModel.clearInk()
+                        inkClearedNotice = true
+                    },
+                    modifier = Modifier.testTag("editor_ink_clear_confirm"),
+                ) {
+                    Text(stringResource(R.string.editor_ink_clear), style = NoteZeroType.Button)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showInkClearDialog = false },
+                    modifier = Modifier.testTag("editor_ink_clear_cancel"),
+                ) {
+                    Text(stringResource(R.string.common_cancel), style = NoteZeroType.Button)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = com.cipherwell.notezero.ui.theme.NoteZeroShapes.sheet,
+        )
+    }
     } // end of the editor's overlay Box
+}
+
+/** Editor surface modes; Draw is the phase-19 encrypted ink layer over the note paper. */
+private enum class EditorMode {
+    EDIT,
+    PREVIEW,
+    DRAW,
 }
 
 @Composable
@@ -541,8 +773,9 @@ private fun saveStateLabel(state: EditorViewModel.EditorState): String = when {
 
 /**
  * True when backing out of the editor should move the note to the trash: the note never got
- * any content. Attachments count as content — a drawing/photo/file with no title or body must
- * be kept (device QA: attachment-only notes were silently trashed on back).
+ * any content. Attachments and the encrypted ink layer count as content — an
+ * attachment-only or ink-only note with no title/body must be kept (device QA: content-only
+ * notes were silently trashed on back).
  */
 internal fun shouldTrashOnLeave(
     title: String,
@@ -551,5 +784,6 @@ internal fun shouldTrashOnLeave(
     loading: Boolean,
     missing: Boolean,
     sessionCleared: Boolean,
+    hasInk: Boolean = false,
 ): Boolean = !loading && !missing && !sessionCleared &&
-    title.isBlank() && body.isBlank() && attachmentCount == 0
+    title.isBlank() && body.isBlank() && attachmentCount == 0 && !hasInk

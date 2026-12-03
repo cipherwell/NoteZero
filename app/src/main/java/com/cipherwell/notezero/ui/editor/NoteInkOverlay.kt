@@ -1,0 +1,191 @@
+package com.cipherwell.notezero.ui.editor
+
+import com.cipherwell.notezero.R
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.cipherwell.notezero.model.SketchDocument
+import com.cipherwell.notezero.model.SketchInk
+import com.cipherwell.notezero.model.SketchInkKind
+import com.cipherwell.notezero.model.SketchPoint
+import com.cipherwell.notezero.model.SketchShapeKind
+import com.cipherwell.notezero.model.SketchWidth
+import com.cipherwell.notezero.ui.sketch.SketchEditorState
+import com.cipherwell.notezero.ui.sketch.SketchGeometry
+import com.cipherwell.notezero.ui.sketch.SketchTool
+import com.cipherwell.notezero.ui.sketch.drawSketchEraserGuide
+import com.cipherwell.notezero.ui.sketch.drawSketchLassoGuide
+import com.cipherwell.notezero.ui.sketch.drawSketchShape
+import com.cipherwell.notezero.ui.sketch.drawSketchShapeDraft
+import com.cipherwell.notezero.ui.sketch.drawSketchStroke
+import com.cipherwell.notezero.ui.sketch.drawSketchStrokePoints
+import com.cipherwell.notezero.ui.theme.LocalNoteZeroColors
+
+/** Semantics tag of the transparent vector ink layer drawn over the rendered note. */
+internal const val NOTE_INK_LAYER_TAG = "editor_ink_layer"
+
+/**
+ * Transparent vector ink layer over the rendered note paper (Markdown preview).
+ *
+ * The layer is sized to the **rendered content box** it is placed in and normalises every
+ * pointer sample through [SketchGeometry.normalise], so the same encrypted [SketchDocument]
+ * renders at any device size/font scale. Drawing reuses the studio's vector helpers
+ * (`SketchCanvasDrawing`) and `SketchEditorState` bounds; this file owns only the gesture
+ * translation and the in-progress draft preview.
+ *
+ * [interactive] is false in Preview mode: committed ink is still painted but the layer never
+ * consumes pointer input, so the preview keeps scrolling and checklist taps. In Draw mode the
+ * single pointer draws (pen/highlighter/eraser/lasso/shape); a tap becomes a dot. Finger
+ * pan/zoom in Draw mode is deliberately out of scope for this increment.
+ *
+ * Nothing here logs and no pixel data leaves memory: only normalised points are handed to the
+ * ViewModel, which persists the document inside the note's encrypted envelope.
+ */
+@Composable
+internal fun NoteInkOverlay(
+    document: SketchDocument,
+    tool: SketchTool,
+    shapeKind: SketchShapeKind,
+    ink: SketchInk,
+    width: SketchWidth,
+    interactive: Boolean,
+    onStroke: (List<SketchPoint>) -> Unit,
+    onShape: (SketchPoint, SketchPoint) -> Unit,
+    onErase: (List<SketchPoint>) -> Unit,
+    onLasso: (List<SketchPoint>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val canvasLabel = stringResource(R.string.cd_drawing_canvas)
+    val guideColor = LocalNoteZeroColors.current.accentIcon
+    val currentOnStroke by rememberUpdatedState(onStroke)
+    val currentOnShape by rememberUpdatedState(onShape)
+    val currentOnErase by rememberUpdatedState(onErase)
+    val currentOnLasso by rememberUpdatedState(onLasso)
+
+    var draftStroke by remember { mutableStateOf<List<SketchPoint>>(emptyList()) }
+    var draftShape by remember { mutableStateOf<Pair<SketchPoint, SketchPoint>?>(null) }
+
+    val drawModifier = if (interactive) {
+        modifier.pointerInput(tool) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                val bounds = size
+                val start = SketchGeometry.normalise(
+                    down.position.x,
+                    down.position.y,
+                    bounds.width,
+                    bounds.height,
+                )
+                val points = ArrayList<SketchPoint>()
+                points += start
+                val shapeStart = start
+                var shapeEnd = start
+                if (tool == SketchTool.SHAPE) {
+                    draftShape = shapeStart to shapeEnd
+                } else {
+                    draftStroke = points.toList()
+                }
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                        ?: event.changes.firstOrNull { it.pressed }
+                    if (change == null || !change.pressed) break
+                    change.consume()
+                    val point = SketchGeometry.normalise(
+                        change.position.x,
+                        change.position.y,
+                        bounds.width,
+                        bounds.height,
+                    )
+                    if (tool == SketchTool.SHAPE) {
+                        shapeEnd = point
+                        draftShape = shapeStart to shapeEnd
+                    } else {
+                        points += point
+                        draftStroke = points.toList()
+                    }
+                }
+                draftStroke = emptyList()
+                draftShape = null
+                when (tool) {
+                    SketchTool.SHAPE -> if (shouldCommitInkShape(shapeStart, shapeEnd)) {
+                        currentOnShape(shapeStart, shapeEnd)
+                    }
+
+                    SketchTool.ERASER -> if (points.isNotEmpty()) currentOnErase(points)
+
+                    SketchTool.LASSO ->
+                        if (points.size >= SketchGeometry.LASSO_MIN_POINTS) currentOnLasso(points)
+
+                    SketchTool.PEN, SketchTool.HIGHLIGHTER ->
+                        if (points.isNotEmpty()) currentOnStroke(points)
+                }
+            }
+        }
+    } else {
+        modifier
+    }
+
+    Canvas(
+        modifier = drawModifier
+            .testTag(NOTE_INK_LAYER_TAG)
+            .semantics { contentDescription = canvasLabel },
+    ) {
+        document.strokes.forEach { drawSketchStroke(it) }
+        document.shapes.forEach { drawSketchShape(it) }
+        if (draftStroke.isNotEmpty() && tool != SketchTool.ERASER && tool != SketchTool.LASSO) {
+            drawSketchStrokePoints(
+                points = draftStroke,
+                ink = ink,
+                width = width,
+                kind = inkStrokeKind(tool),
+            )
+        }
+        draftShape?.let { (start, end) ->
+            drawSketchShapeDraft(
+                kind = shapeKind,
+                start = start,
+                end = end,
+                ink = ink,
+                width = width,
+            )
+        }
+        if (tool == SketchTool.ERASER && draftStroke.isNotEmpty()) {
+            drawSketchEraserGuide(draftStroke, guideColor)
+        }
+        if (tool == SketchTool.LASSO && draftStroke.isNotEmpty()) {
+            drawSketchLassoGuide(draftStroke, guideColor)
+        }
+    }
+}
+
+/** Ink flavour for the next freehand stroke (highlighter is translucent and wider). */
+internal fun inkStrokeKind(tool: SketchTool): SketchInkKind =
+    if (tool == SketchTool.HIGHLIGHTER) SketchInkKind.HIGHLIGHTER else SketchInkKind.PEN
+
+/**
+ * True when a shape drag has enough extent to commit: a tap on the shape tool is ignored
+ * instead of writing a zero-length shape. Mirrors the studio's dot threshold.
+ */
+internal fun shouldCommitInkShape(start: SketchPoint, end: SketchPoint): Boolean {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    return dx * dx + dy * dy > INK_DOT_RADIUS_SQUARED
+}
+
+/** Squared normalised distance under which a two-point shape is treated as a tap. */
+private const val INK_DOT_RADIUS_SQUARED: Float =
+    SketchEditorState.DOT_RADIUS * SketchEditorState.DOT_RADIUS

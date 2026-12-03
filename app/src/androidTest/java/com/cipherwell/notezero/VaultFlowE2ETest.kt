@@ -10,6 +10,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,9 +25,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cipherwell.notezero.crypto.Bip39Recovery
+import com.cipherwell.notezero.data.AttachmentImport
 import com.cipherwell.notezero.data.NoteRepository
 import com.cipherwell.notezero.data.UnlockResult
 import com.cipherwell.notezero.data.VaultStatus
+import com.cipherwell.notezero.model.BlankPdf
 import com.cipherwell.notezero.model.ItemKind
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -38,6 +41,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -210,13 +214,19 @@ class VaultFlowE2ETest {
             compose.onNodeWithTag("table_confirm").performClick()
             compose.waitForTag("editor_body", 10_000)
 
-            // ---- 6a3. Drawing canvas: open and cancel (no attachment expected) ---------
-            compose.onNodeWithTag("attachment_add").performClick()
-            compose.waitForTag("attachment_add_drawing", 10_000)
-            compose.onNodeWithTag("attachment_add_drawing").performClick()
-            compose.waitForTag("drawing_dialog", 15_000)
-            saveNodeScreenshot("15-drawing-canvas", "drawing_dialog")
-            compose.onNodeWithTag("drawing_cancel").performClick()
+            // ---- 6a3. Ink directly on the note (no PNG attachment / drawing canvas) ---
+            compose.onNodeWithTag("editor_draw_toggle").performClick()
+            compose.waitForTag("editor_ink_layer", 10_000)
+            compose.onNodeWithTag("editor_ink_layer").performTouchInput {
+                down(Offset(width * 0.2f, height * 0.2f))
+                moveTo(Offset(width * 0.4f, height * 0.25f))
+                moveTo(Offset(width * 0.6f, height * 0.2f))
+                up()
+            }
+            compose.waitForIdle()
+            saveNodeScreenshot("15-note-ink", "editor_ink_layer")
+            // Leave Draw mode before the preview/leave checks below.
+            compose.onNodeWithTag("editor_edit_toggle").performClick()
             compose.waitForIdle()
 
             // Render the parsed block preview (headings, checklist, quote, table).
@@ -313,13 +323,34 @@ class VaultFlowE2ETest {
             }
             saveScreenshot("13-locked-note-revealed")
 
-            // ---- 6f. PDF: create from the "+" sheet, open the encrypted viewer -----------
-            // Re-auth opened the revealed note; go back to the list before using the FAB.
+            // ---- 6f. PDF: import one through the encrypted repository, open the viewer ----
+            // Note-first pivot: the "+" sheet no longer creates a blank PDF, but importing and
+            // reading PDFs is unchanged. Seed the encrypted attachment exactly like the
+            // Library import path, then open the row from the notes list.
             compose.onNodeWithTag("editor_back").performClick()
             compose.waitForTag("notes_list", 15_000)
-            compose.onNodeWithTag("new_note_button").performClick()
-            compose.waitForTag("create_sheet", 5_000)
-            compose.onNodeWithTag("create_pdf").performClick()
+            val importedPdfTitle = "E2E imported.pdf"
+            runBlocking {
+                val pdf = repository.saveItem(
+                    repository.createItem(ItemKind.PDF_FILE).copy(title = importedPdfTitle),
+                )
+                val imported = repository.importAttachment(
+                    noteId = pdf.id,
+                    displayName = importedPdfTitle,
+                    mimeType = BlankPdf.MIME_TYPE,
+                    source = ByteArrayInputStream(BlankPdf.create()),
+                )
+                assertTrue(
+                    "PDF import through the encrypted repository must succeed",
+                    imported is AttachmentImport.Success,
+                )
+            }
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(hasTestTag("note_row") and hasText(importedPdfTitle, substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasTestTag("note_row") and hasText(importedPdfTitle, substring = true))
+                .performClick()
             compose.waitForTag("pdf_viewer", 20_000)
             compose.waitForTag("pdf_page", 20_000)
             saveScreenshot("18-pdf-viewer")
@@ -339,7 +370,7 @@ class VaultFlowE2ETest {
             editorItem.body.contains("| ---"),
         )
         assertTrue(
-            "cancelling the drawing canvas must not create an attachment",
+            "typed note editing must not create an attachment",
             editorItem.attachments.isEmpty(),
         )
         val lockedItem = repository.items.value.firstOrNull { it.title == EDITOR_NOTE_TITLE }
@@ -349,7 +380,7 @@ class VaultFlowE2ETest {
             repository.verifiedLockedIds.value.isEmpty(),
         )
         val pdfItem = repository.items.value.firstOrNull { it.kind == ItemKind.PDF_FILE }
-        assertTrue("PDF created from the create sheet must persist", pdfItem != null)
+        assertTrue("imported PDF must persist", pdfItem != null)
         assertEquals(
             "the PDF is stored as an encrypted application/pdf attachment",
             "application/pdf",

@@ -34,7 +34,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -72,9 +71,9 @@ import kotlinx.coroutines.withContext
  * a type badge, name and size. Every action goes through [AttachmentController], which
  * brackets the system pickers with the repository's external-activity deferral.
  *
- * The third add-menu entry opens [DrawingCanvasScreen]: a hand-drawn page is rendered to an
- * in-memory PNG and imported through the same encrypted pipeline (no picker, no bracket, no
- * file), so it then behaves exactly like a picked image.
+ * Phase 19 removed the PNG drawing entry: note ink now lives in the note's encrypted vector
+ * ink layer (`Item.sketch`), never as a flattened attachment. Existing drawing attachment
+ * chips imported by older versions stay viewable here like any other file.
  *
  * Accessibility: 48dp targets, image thumbnails carry the display name as their content
  * description, and errors are announced politely (the text itself carries the meaning,
@@ -87,23 +86,11 @@ fun AttachmentStrip(
     attachments: List<AttachmentRef>,
     onOpen: (AttachmentRef) -> Unit,
     modifier: Modifier = Modifier,
-    /** True when the editor was opened by "Create > Drawing": open the canvas immediately. */
-    startDrawing: Boolean = false,
-    onStartDrawingConsumed: () -> Unit = {},
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<AttachmentRef?>(null) }
-    var drawingOpen by remember(noteId) { mutableStateOf(false) }
-
-    // "Create > Drawing" opens a fresh note with the canvas already visible; the request is
-    // one-shot so a rotation/backout never re-opens it unexpectedly.
-    LaunchedEffect(startDrawing) {
-        if (!startDrawing) return@LaunchedEffect
-        drawingOpen = true
-        onStartDrawingConsumed()
-    }
 
     val photoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -187,16 +174,6 @@ fun AttachmentStrip(
                                 runCatching { fileLauncher.launch(arrayOf("*/*")) }
                                     .onFailure { controller.onPickerCancelled() }
                             }
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.attach_drawing), style = NoteZeroType.Callout) },
-                        modifier = Modifier.testTag("attachment_add_drawing"),
-                        onClick = {
-                            menuOpen = false
-                            // No system picker, so no external-activity bracket: the page is
-                            // drawn and encrypted entirely in this process.
-                            drawingOpen = true
                         },
                     )
                 }
@@ -283,20 +260,6 @@ fun AttachmentStrip(
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             shape = NoteZeroShapes.sheet,
-        )
-    }
-
-    if (drawingOpen) {
-        DrawingCanvasScreen(
-            onCancel = { drawingOpen = false },
-            onSave = { pngBytes ->
-                // Hand the rendered page to the encrypted pipeline BEFORE closing the canvas:
-                // the import is the only plaintext consumer, and closing first would make the
-                // dialog disappear while the bytes were still uncommitted.
-                // The controller zeroes the array once the repository has read it.
-                controller.importDrawing(noteId, pngBytes)
-                drawingOpen = false
-            },
         )
     }
 }

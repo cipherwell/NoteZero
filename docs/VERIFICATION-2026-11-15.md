@@ -1209,3 +1209,58 @@ THREAT-MODEL §3.9.10.
 - Device-QA environment note: the emulator's enrolled fingerprint causes its re-auth E2E to show a
   system BiometricPrompt overlay; this predates and is unrelated to sketch export (the export tests
   and all other device tests pass).
+
+---
+
+## 25. Increment 20 — note-first pivot: encrypted ink over notes (2026-12-02)
+
+Scope: remove standalone blank-PDF/drawing creation; add a Notability-style encrypted vector ink
+layer directly over notes. Contract: `docs/CONTRACTS-PHASE19.md`; product study/roadmap:
+`docs/NOTABILITY-PIVOT.md`; policy: DECISIONS #31; threat note: THREAT-MODEL §3.9.11.
+
+### 25.1 Implementation
+
+| Check | Result |
+|---|---|
+| Create menu | only **Note** and **Code**; `create_drawing`/`create_pdf` removed from the sheet and call paths. Existing PDFs remain importable/readable/annotatable; existing legacy drawings remain viewable |
+| Library/editor | Library “new drawing” menu/FAB removed; note attachment “Draw” PNG canvas entry/`DrawingCanvasScreen` and `openDrawingOnStart` removed. No app path creates a PNG drawing overlay |
+| Note ink | Draw mode over rendered Markdown: transparent vector layer inside the preview scroll content; pen, highlighter, eraser, lasso, line/rect/ellipse/arrow; 7 inks, 3 widths; undo/redo; clear-with-confirm; dot taps; bounded/normalised points |
+| Storage | repository-owned `Item.sketch` (`ItemCodec` payload v6) via `saveSketch`; **no payload/schema bump**, no new file/attachment/cache; encrypted backup v2 carries it; lock/session-clear drops in-memory ink; debounced save + flush on leave; ink-only note not trashed |
+| UI tags | `editor_draw_toggle`, `editor_ink_layer`, `editor_ink_hint`, `editor_ink_undo`, `editor_ink_redo`, `editor_ink_clear`, `editor_ink_clear_dialog`, `editor_ink_clear_confirm`, `editor_ink_cleared_notice`, `editor_ink_save_error`; studio tags reused for tools/inks/widths |
+| Tests | `NoteInkTest` 18 JVM, `NoteInkEditorTest` 10 Robolectric, updated leave tests and removal regressions; full **1531 unit / 0 failures / 123 classes**; **43/43 instrumented tests OK** (updated E2E now draws ink on a note, leaves/reopens, and asserts no attachment) |
+
+### 25.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Fresh vault → Notes | create sheet showed **only Note and Code** (`60-create-sheet-note-code`), no drawing/PDF options |
+| Typed note | title `Ink_QA`, body `Meeting_notes / -actionitem`; attachments `No attachments` |
+| Draw mode | tapped Draw → note rendered as paper, hint “Ink is encrypted with this note.”, toolbox pen/highlighter/eraser/lasso/shape, 7 inks, 3 widths |
+| Ink on top | pen stroke + grey highlighter rendered **over the typed note text** (`58-note-ink-preview`); Undo enabled, tool/palette work |
+| Persistence | left editor, reopened the note, entered Draw: both strokes restored (`59-note-ink-draw-mode`) — ink came from the encrypted note, not a PNG |
+| No PNG | Attachments stayed **No attachments**; `run-as … ls cache` showed only the vault DB lock file; `files/attachments` empty — no plaintext ink/cache file |
+| Instrumented | full suite **OK (43 tests)**, including E2E drawing on the note and the no-attachment assertion |
+
+### 25.3 Security + release verification
+
+| Check | Result |
+|---|---|
+| Offline guard | `./scripts/check-offline.sh --gradle` → `OK: NoteZero is offline by construction.` |
+| Token lint | clean on the touched editor/sketch code |
+| Hygiene | no TODO/TEMP DEBUG/logging in new pivot code; no new permissions/deps; only `USE_BIOMETRIC` in the release manifest |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `70c046aa0dda16a862ee5854bc3b72c76e111610f94f7277cfa0f9a6e63f3d6f` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `ab9c85c8db57a92508e67367d9d6c9e88abead6fbb73cc7a37816acb27b850db` |
+| Artifacts | `releases/notezero-0.1.0-release.apk` / `.aab` replaced; `releases/SHA256SUMS` updated |
+| Certificate | Cipherwell signing certificate unchanged (`FA:CA:DD:67:…:92:78`) |
+
+### 25.4 Residual notes / next phases
+
+- Ink coordinates are normalized to the **rendered note content box**; if the typed body later
+  reflows, existing ink shifts. Page-anchored geometry + templates is the next phase.
+- Draw mode uses one-finger drawing; two-finger pan/zoom and scroll-while-drawing are next.
+- Note export/print does **not yet** include the ink layer; PDF/legacy sketch exports remain
+  explicit unencrypted flows.
+- Standalone drawing creation and blank-PDF creation are removed; legacy documents remain
+  readable/annotatable/exportable. PDF import/read/annotation is unchanged.
+- No new network/cloud/AI capability; Notability's cloud/account/AI features are intentionally
+  out of scope (see NOTABILITY-PIVOT).

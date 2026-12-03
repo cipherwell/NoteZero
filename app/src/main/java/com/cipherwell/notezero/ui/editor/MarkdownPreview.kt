@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -53,12 +54,21 @@ import com.cipherwell.notezero.ui.theme.NoteZeroType
  * Renders a parsed [BlockDocument] as the read-only note preview. Checklists are
  * interactive: tapping one calls [onToggleCheckItem] with the zero-based index of that
  * item among all checklist items in the document, and the editor rewrites the Markdown.
+ *
+ * [inkOverlay] is the optional note ink layer (phase 19): it is placed **inside** the
+ * scrolling content, on top of the rendered blocks, and is sized to a stable page box
+ * (a fixed minimum height, growing with longer notes). Ink coordinates are normalised to that
+ * box, so ink scrolls with the text instead of floating over the viewport and does not
+ * stretch when the Draw/Preview chrome changes. A typed body that reflows grows the content
+ * box and therefore reflows the ink positions (documented limitation; page-anchored ink is a
+ * later phase).
  */
 @Composable
 fun MarkdownPreview(
     document: BlockDocument,
     onToggleCheckItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    inkOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val blocksWithChecklistStart = remember(document) {
         var offset = 0
@@ -72,51 +82,74 @@ fun MarkdownPreview(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.m),
-        verticalArrangement = Arrangement.spacedBy(NoteZeroSpacing.s),
+            .verticalScroll(rememberScrollState()),
     ) {
-        if (document.blocks.isEmpty()) {
-            Text(
-                text = stringResource(R.string.editor_preview_empty),
-                style = NoteZeroType.Callout,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        blocksWithChecklistStart.forEach { (block, checklistStart) ->
-            when (block) {
-                is Block.Heading -> InlineMarkdown(
-                    text = block.text,
-                    style = headingStyle(block.level),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // The note-ink page box is a stable minimum independent of the surrounding
+                    // chrome (draw toolbox, attachment strip, title field), so the same
+                    // normalised ink renders identically in Draw and Preview mode. Without an
+                    // overlay the preview keeps its previous wrap-content height.
+                    .heightIn(min = if (inkOverlay != null) NOTE_INK_MIN_PAGE_HEIGHT else 0.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.m),
+                    verticalArrangement = Arrangement.spacedBy(NoteZeroSpacing.s),
+                ) {
+                    if (document.blocks.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.editor_preview_empty),
+                            style = NoteZeroType.Callout,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    blocksWithChecklistStart.forEach { (block, checklistStart) ->
+                        when (block) {
+                            is Block.Heading -> InlineMarkdown(
+                                text = block.text,
+                                style = headingStyle(block.level),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
 
-                is Block.Paragraph -> InlineMarkdown(
-                    text = block.text,
-                    style = NoteZeroType.Body,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                            is Block.Paragraph -> InlineMarkdown(
+                                text = block.text,
+                                style = NoteZeroType.Body,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
 
-                is Block.Bullets -> BulletList(block.items)
-                is Block.Numbered -> NumberedList(block.items)
-                is Block.Checklist -> ChecklistBlock(
-                    items = block.items,
-                    startIndex = checklistStart,
-                    onToggle = onToggleCheckItem,
-                )
+                            is Block.Bullets -> BulletList(block.items)
+                            is Block.Numbered -> NumberedList(block.items)
+                            is Block.Checklist -> ChecklistBlock(
+                                items = block.items,
+                                startIndex = checklistStart,
+                                onToggle = onToggleCheckItem,
+                            )
 
-                is Block.Code -> CodeBlock(block)
-                is Block.Quote -> QuoteBlock(block)
-                is Block.Rule -> HorizontalDivider(
-                    modifier = Modifier.padding(vertical = NoteZeroSpacing.xs),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
+                            is Block.Code -> CodeBlock(block)
+                            is Block.Quote -> QuoteBlock(block)
+                            is Block.Rule -> HorizontalDivider(
+                                modifier = Modifier.padding(vertical = NoteZeroSpacing.xs),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
 
-                is Block.Table -> TableBlock(block)
+                            is Block.Table -> TableBlock(block)
+                        }
+                    }
+                }
+                inkOverlay?.invoke(this)
             }
-        }
     }
 }
+
+/**
+ * Minimum height of the ink page box in the note preview. Fixed (not viewport-based) so the
+ * normalised ink layer cannot stretch when Draw mode's toolbox changes the visible viewport;
+ * longer notes grow the box and reflow their ink (documented page-anchoring limitation).
+ */
+private val NOTE_INK_MIN_PAGE_HEIGHT = 1200.dp
 
 private fun headingStyle(level: Int): TextStyle = when (level) {
     1 -> NoteZeroType.Title

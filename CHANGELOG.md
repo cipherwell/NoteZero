@@ -3,6 +3,34 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — note-first pivot: encrypted ink over notes (2026-12-02, increment 20)
+
+### Changed / removed
+- **Product pivot to note-first** (Notability-inspired interaction model, local-only): the create
+  menu now offers only **Note** and **Code**. Standalone **blank PDF** and **drawing** creation
+  were removed from the create sheet and the Library (new-sketch menu/FAB). Imported PDFs/e-books
+  and existing legacy drawings/PDFs remain readable/annotatable/exportable. The old note
+  attachment “Draw” PNG canvas entry was removed.
+- Notes now have a **Draw mode** over rendered Markdown content: transparent vector ink inside the
+  preview scroll content; pen, highlighter, eraser, lasso, line/rect/ellipse/arrow; 7 inks,
+  3 widths; undo/redo; clear-with-confirm. Ink is encrypted with the note, never a PNG/cache/file.
+- Ink reuses repository-owned `Item.sketch` (`ItemCodec` payload v6) and `saveSketch`, so backup
+  v2 already carries it; no schema/payload bump, no new permission/dependency. Empty ink clears to
+  null; lock/session-clear discards it; ink-only notes are not trashed.
+- `Item.sketch` semantics split: NOTE = ink overlay, SKETCH_FILE = legacy standalone sketch.
+- Tests: `NoteInkTest` (18 JVM), `NoteInkEditorTest` (10 Robolectric), updated leave/removal/E2E
+  tests. Full **1531 unit / 0 failures / 123 classes**; **43/43 instrumented tests** green
+  including the updated note-ink E2E flow.
+- Docs: `docs/NOTABILITY-PIVOT.md`, `docs/CONTRACTS-PHASE19.md`, DECISIONS #31, THREAT §3.9.11,
+  VERIFICATION §25, README/ROADMAP/TESTING/STRINGS; screenshots 58–60.
+
+### Verified (measured)
+- Emulator QA: created a note, typed Markdown, drew a pen stroke + highlighter in Draw mode over
+  the text, switched to Preview, left and reopened — ink restored from encrypted storage,
+  Attachments stayed **No attachments**, no plaintext ink/cache file.
+- Reproducible APK `70c046aa…`, AAB `ab9c85c8…`; certificate unchanged; release installed on the
+  Pixel over the existing vault.
+
 ## [Unreleased] — full-document lazy PDF viewer (2026-11-20, increment 18)
 
 ### Added

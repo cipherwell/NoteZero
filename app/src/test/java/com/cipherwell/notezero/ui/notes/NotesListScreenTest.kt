@@ -1,6 +1,8 @@
 package com.cipherwell.notezero.ui.notes
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -16,6 +18,8 @@ import com.cipherwell.notezero.model.Folder
 import com.cipherwell.notezero.model.Item
 import com.cipherwell.notezero.model.ItemKind
 import com.cipherwell.notezero.ui.theme.NoteZeroTheme
+import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,7 +112,7 @@ class NotesListScreenTest {
     }
 
     @Test
-    fun `plus button opens the create sheet with the four item types`() {
+    fun `plus button opens the create sheet with only note and code`() {
         setScreen()
 
         composeRule.onNodeWithTag("new_note_button").performClick()
@@ -116,9 +120,26 @@ class NotesListScreenTest {
 
         composeRule.onNodeWithTag("create_sheet").assertExists()
         composeRule.onNodeWithTag("create_note").assertExists()
-        composeRule.onNodeWithTag("create_drawing").assertExists()
         composeRule.onNodeWithTag("create_code").assertExists()
-        composeRule.onNodeWithTag("create_pdf").assertExists()
+        // Note-first pivot: a blank PDF or a drawing is no longer a creation option.
+        composeRule.onNodeWithTag("create_drawing").assertDoesNotExist()
+        composeRule.onNodeWithTag("create_pdf").assertDoesNotExist()
+    }
+
+    @Test
+    fun `create sheet dismissal keeps the note list and creates nothing`() {
+        setScreen()
+
+        composeRule.onNodeWithTag("new_note_button").performClick()
+        composeRule.waitForIdle()
+        // Tap the scrim above the sheet: the scrim node covers the whole window, so its
+        // geometric centre would land on the sheet itself.
+        composeRule.onNodeWithTag("create_scrim").performTouchInput { click(Offset(8f, 8f)) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("create_sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("notes_list").assertExists()
+        assertTrue(repository.items.value.isEmpty())
     }
 
     @Test
@@ -134,22 +155,6 @@ class NotesListScreenTest {
         composeRule.onNodeWithTag("editor_body").assertExists()
         composeRule.onNodeWithTag("editor_back").assertExists()
         assertEquals(1, repository.items.value.size)
-        assertEquals(ItemKind.NOTE, repository.items.value.single().kind)
-    }
-
-    @Test
-    fun `create drawing opens a note with the drawing canvas already visible`() {
-        setScreen()
-
-        composeRule.onNodeWithTag("new_note_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("create_drawing").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("drawing_canvas").fetchSemanticsNodes().isNotEmpty()
-        }
-
-        composeRule.onNodeWithTag("editor_title").assertExists()
-        composeRule.onNodeWithTag("drawing_canvas").assertExists()
         assertEquals(ItemKind.NOTE, repository.items.value.single().kind)
     }
 
@@ -175,22 +180,25 @@ class NotesListScreenTest {
     }
 
     @Test
-    fun `create pdf stores an encrypted pdf attachment and opens the viewer`() {
+    fun `an existing pdf item still opens in the encrypted viewer`() {
+        runBlocking {
+            val created = repository.saveItem(
+                repository.createItem(ItemKind.PDF_FILE).copy(title = "Legacy document.pdf"),
+            )
+            repository.importAttachment(
+                noteId = created.id,
+                displayName = "Legacy document.pdf",
+                mimeType = BlankPdf.MIME_TYPE,
+                source = ByteArrayInputStream(BlankPdf.create()),
+            )
+        }
         setScreen()
 
-        composeRule.onNodeWithTag("new_note_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("create_pdf").performClick()
+        composeRule.onNodeWithTag("note_row").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("pdf_viewer").fetchSemanticsNodes().isNotEmpty()
         }
-
         composeRule.onNodeWithTag("pdf_viewer").assertExists()
-        val created = repository.items.value.single { it.kind == ItemKind.PDF_FILE }
-        assertEquals(1, created.attachments.size)
-        assertEquals("application/pdf", created.attachments.single().mimeType)
-        assertTrue(created.title.endsWith(".pdf"))
-        assertEquals(BlankPdf.MIME_TYPE, created.attachments.single().mimeType)
     }
 
     @Test

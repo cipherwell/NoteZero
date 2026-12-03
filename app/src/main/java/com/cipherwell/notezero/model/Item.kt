@@ -29,7 +29,7 @@ enum class ItemKind {
     /**
      * Standalone hand-drawn sketch (`ItemCodec` payload v6). [Item.sketch] stores the editable
      * encrypted vector document; a flattened PNG preview is an encrypted image attachment
-     * rendered in memory. Opened in the drawing studio from the Library's Drawings shelf.
+     * rendered in memory. Legacy items opened from the Library's Drawings shelf.
      * Enumeration order is frozen (payload ordinals), append new kinds only.
      */
     SKETCH_FILE,
@@ -106,9 +106,15 @@ data class Item(
      */
     val pdfAnnotations: PdfAnnotations? = null,
     /**
-     * Encrypted standalone sketch document (`ItemCodec` payload v6, repository-owned like
-     * [pdfAnnotations]). `null` for non-sketch items / unread sketches; only `saveSketch`
-     * changes it and `saveItem` preserves the stored value.
+     * Encrypted vector document (`ItemCodec` payload v6, repository-owned like
+     * [pdfAnnotations]). Its meaning depends on [kind]:
+     * - `NOTE`: the note's encrypted **ink layer** drawn directly over the rendered note
+     *   (phase 19). It is content, sealed inside the note envelope — never a PNG attachment,
+     *   plaintext row, file or cache. `null` when the note has no ink.
+     * - `SKETCH_FILE`: the legacy standalone sketch studio document (with PNG preview
+     *   attachment).
+     *
+     * Only `saveSketch` changes it and `saveItem` preserves the stored value.
      */
     val sketch: SketchDocument? = null,
 ) {

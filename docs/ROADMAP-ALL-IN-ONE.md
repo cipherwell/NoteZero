@@ -1,8 +1,19 @@
-# NoteZero roadmap — "simple notes app on the surface, all-in-one workspace underneath"
+# NoteZero roadmap — "simple note-taking app, fully packed offline features underneath"
 
-Product direction (owner request, 2026-11-17): keep the everyday notes surface simple, while making
-NoteZero a single offline workspace for **notes, files/code, books, PDFs and drawings**. Research and
-rationale: `docs/RESEARCH-ALL-IN-ONE-2026-11-17.md`; policies: `docs/DECISIONS.md` #22.
+**Current direction (owner request, 2026-12-02): NoteZero is a note-first app inspired by
+Notability's interaction model, fully local and encrypted.** Typed notes and encrypted vector ink
+share one canvas; the app is a simple note-taking surface with deep, secure capabilities on top.
+Product study, deliberate differences and phased plan: `docs/NOTABILITY-PIVOT.md`. The earlier
+"all-in-one workspace" scope is subordinate: PDFs/e-books are imported/read/annotated, not authored
+from blank; standalone new drawings are no longer created.
+
+Pivot increments:
+- **Increment 20 (shipped):** create menu is Note + Code only (no blank PDF / drawing creation);
+  notes gain an encrypted vector **Draw mode** (pen/highlighter/eraser/lasso/shapes, colour/width,
+  undo/redo, clear) stored in `Item.sketch`, no PNG overlay; legacy PDFs/drawings remain readable.
+- **Next:** page templates/geometry + two-finger pan/zoom while drawing; lasso select/move/recolour;
+  note export/print including ink; audio recording encrypted to notes; imported PDFs as note pages;
+  offline handwriting search/OCR; accessibility.
 
 Guiding rules:
 - **Notes first.** The app opens on the Notes list; the workspace surfaces (Library, readers,
@@ -57,7 +68,11 @@ Deliver:
   on-demand rendering, all-page jump/bookmark/annotate, all-page thumbnails and annotated export,
   unlinked ephemeral PDF). The old 8-page viewer cap is gone.
 
-## Phase 12 — Drawing studio (shipped, increment 12)
+## Phase 12 — Drawing studio (legacy: creation removed in increment 20; viewing/export retained)
+
+> In the note-first pivot the standalone drawing studio is **legacy**: new drawings cannot be
+> created from the create sheet or the Library. Existing sketches and their export flow remain
+> readable/exportable. New ink lives inside notes (`Item.sketch` on NOTE items).
 
 - Standalone sketch documents (encrypted PNG/vector layer) in the Library's Drawings filter.
 - Professional notebook tools learned from Goodnotes: pen/pencil/highlighter/eraser/lasso, shapes

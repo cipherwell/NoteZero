@@ -1,0 +1,306 @@
+package com.cipherwell.notezero.ui.editor
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cipherwell.notezero.model.Item
+import com.cipherwell.notezero.model.ItemKind
+import com.cipherwell.notezero.model.SketchInkKind
+import com.cipherwell.notezero.model.SketchShapeKind
+import com.cipherwell.notezero.ui.notes.FakeNoteRepository
+import com.cipherwell.notezero.ui.theme.NoteZeroTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * Robolectric + Compose semantics tests for the phase-19 note **Draw** mode: the ink layer
+ * over the rendered note paper, pen/highlighter/shape gestures, undo/redo/clear, Back
+ * layering, and the encrypted `Item.sketch` persistence contract (never a PNG attachment).
+ *
+ * Display defaults only (`@Config(sdk=[34])`, no qualifiers) and no sleeps: touch input is
+ * injected through the Compose test rule, the ViewModel autosave is pumped through
+ * `rememberCoroutineScope`, and every wait is a bounded `waitUntil` on a visible outcome.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class NoteInkEditorTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var repository: FakeNoteRepository
+    private var closedCount = 0
+
+    @Before
+    fun setUp() {
+        repository = FakeNoteRepository()
+        closedCount = 0
+    }
+
+    private fun openEditor(
+        body: String = "hello",
+        title: String = "Note",
+        dark: Boolean = true,
+        fontScale: Float = 1f,
+    ) {
+        repository.setItems(
+            listOf(
+                Item(
+                    id = "n1",
+                    kind = ItemKind.NOTE,
+                    title = title,
+                    body = body,
+                    createdAt = 1_000L,
+                    updatedAt = 1_000L,
+                ),
+            ),
+        )
+        composeRule.setContent {
+            NoteZeroTheme(
+                themeMode = if (dark) {
+                    com.cipherwell.notezero.model.ThemeMode.DARK
+                } else {
+                    com.cipherwell.notezero.model.ThemeMode.LIGHT
+                },
+            ) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                ) {
+                    NoteEditorScreen(
+                        repository = repository,
+                        itemId = "n1",
+                        onClose = { closedCount++ },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun enterDrawMode() {
+        composeRule.onNodeWithTag("editor_draw_toggle").performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun tapInk() {
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(Offset(40f, 40f))
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun strokeInk() {
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(Offset(40f, 40f))
+            moveTo(Offset(72f, 56f))
+            moveTo(Offset(104f, 80f))
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** Draw mode's first Back leaves Draw; the second Back leaves the editor. */
+    private fun leaveEditor() {
+        composeRule.onNodeWithTag("editor_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_back").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+    }
+
+    private fun storedSketch() = repository.itemById("n1")!!.sketch
+
+    @Test
+    fun `draw toggle switches to the ink layer and hides text editing`() {
+        openEditor()
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("editor_ink_layer").assertExists()
+        composeRule.onNodeWithTag("editor_ink_hint").assertExists()
+        composeRule.onNodeWithText("Ink is encrypted with this note.").assertExists()
+        composeRule.onNodeWithTag("editor_draw_toggle").assertExists()
+
+        composeRule.onNodeWithTag("editor_body").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor_title").assertDoesNotExist()
+
+        // Reused sketch toolbox/colour rows plus the note-specific ink actions.
+        composeRule.onNodeWithTag("sketch_tool_pen").assertExists()
+        composeRule.onNodeWithTag("sketch_tool_highlighter").assertExists()
+        composeRule.onNodeWithTag("sketch_tool_eraser").assertExists()
+        composeRule.onNodeWithTag("sketch_tool_lasso").assertExists()
+        composeRule.onNodeWithTag("sketch_tool_shape").assertExists()
+        composeRule.onNodeWithTag("sketch_colour_0").assertExists()
+        composeRule.onNodeWithTag("sketch_width_1").assertExists()
+        composeRule.onNodeWithTag("editor_ink_undo").assertExists()
+        composeRule.onNodeWithTag("editor_ink_redo").assertExists()
+        composeRule.onNodeWithTag("editor_ink_clear").assertExists()
+    }
+
+    @Test
+    fun `draw mode renders at large font in light and dark themes`() {
+        openEditor(dark = false, fontScale = 2f)
+        enterDrawMode()
+        composeRule.onNodeWithTag("editor_ink_layer").assertExists()
+        composeRule.onNodeWithTag("editor_ink_hint").assertExists()
+    }
+
+    @Test
+    fun `tap becomes a dot and stroke becomes encrypted vector ink with no png attachment`() {
+        openEditor(body = "")
+        enterDrawMode()
+
+        tapInk()
+        strokeInk()
+        leaveEditor()
+
+        val sketch = storedSketch()
+        assertNotNull("drawing must persist into the encrypted Item.sketch", sketch)
+        assertEquals(2, sketch!!.strokes.size)
+        assertEquals("a tap must become a dot", 2, sketch.strokes[0].points.size)
+        assertTrue(sketch.strokes[0].points.all { it.x in 0f..1f && it.y in 0f..1f })
+
+        // Never a PNG attachment, template or file: the ink is the note's own vector layer.
+        assertTrue(repository.itemById("n1")!!.attachments.isEmpty())
+    }
+
+    @Test
+    fun `highlighter and shape tools commit their vector kinds`() {
+        openEditor()
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("sketch_tool_highlighter").performClick()
+        strokeInk()
+        composeRule.onNodeWithTag("sketch_tool_shape").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sketch_shape_rect").performClick()
+        composeRule.waitForIdle()
+        strokeInk()
+        leaveEditor()
+
+        val sketch = storedSketch()!!
+        assertEquals(1, sketch.strokes.size)
+        assertEquals(SketchInkKind.HIGHLIGHTER, sketch.strokes.single().kind)
+        assertEquals(1, sketch.shapes.size)
+        assertEquals(SketchShapeKind.RECT, sketch.shapes.single().kind)
+    }
+
+    @Test
+    fun `undo and redo drive the ink history`() {
+        openEditor()
+        enterDrawMode()
+        strokeInk()
+
+        composeRule.onNodeWithTag("editor_ink_undo").assertIsEnabled()
+        composeRule.onNodeWithTag("editor_ink_undo").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_redo").assertIsEnabled()
+
+        composeRule.onNodeWithTag("editor_ink_redo").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_undo").assertIsEnabled()
+    }
+
+    @Test
+    fun `undo back to empty saves null ink`() {
+        openEditor()
+        enterDrawMode()
+        strokeInk()
+
+        composeRule.onNodeWithTag("editor_ink_undo").performClick()
+        composeRule.waitForIdle()
+        leaveEditor()
+
+        assertNull("empty ink must be stored as null, not an empty document", storedSketch())
+    }
+
+    @Test
+    fun `clear asks for confirmation shows a notice and is undoable`() {
+        openEditor()
+        enterDrawMode()
+        strokeInk()
+
+        composeRule.onNodeWithTag("editor_ink_clear").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_clear_dialog").assertExists()
+
+        // Cancelling changes nothing.
+        composeRule.onNodeWithTag("editor_ink_clear_cancel").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_clear_dialog").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("editor_ink_clear").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_clear_confirm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_cleared_notice").assertExists()
+        composeRule.onNodeWithText("Ink cleared. Undo to restore.").assertExists()
+
+        // Undo restores the cleared layer.
+        composeRule.onNodeWithTag("editor_ink_undo").performClick()
+        composeRule.waitForIdle()
+        leaveEditor()
+        assertNotNull("undo after clear must restore ink", storedSketch())
+        assertEquals(1, storedSketch()!!.strokes.size)
+    }
+
+    @Test
+    fun `preview shows committed ink and the draw hint disappears`() {
+        openEditor()
+        enterDrawMode()
+        strokeInk()
+
+        composeRule.onNodeWithTag("editor_preview_toggle").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("editor_ink_layer").assertExists()
+        composeRule.onNodeWithTag("editor_ink_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor_body").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor_preview").assertExists()
+    }
+
+    @Test
+    fun `back exits draw mode before closing the editor`() {
+        openEditor()
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("editor_back").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Back in Draw mode must not close the editor", 0, closedCount)
+        composeRule.onNodeWithTag("editor_ink_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor_preview").assertExists()
+
+        composeRule.onNodeWithTag("editor_back").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { closedCount == 1 }
+        assertEquals(1, closedCount)
+    }
+
+    @Test
+    fun `ink-only note is not trashed when leaving`() {
+        openEditor(body = "", title = "")
+        enterDrawMode()
+        tapInk()
+        leaveEditor()
+
+        assertTrue(
+            "an ink-only note must survive Back",
+            repository.itemById("n1")?.trashed == false,
+        )
+        assertNotNull(storedSketch())
+    }
+}

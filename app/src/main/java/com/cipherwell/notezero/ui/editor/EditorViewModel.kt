@@ -6,6 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.cipherwell.notezero.data.NoteRepository
 import com.cipherwell.notezero.data.VaultStatus
 import com.cipherwell.notezero.model.ItemKind
+import com.cipherwell.notezero.model.SketchDocument
+import com.cipherwell.notezero.model.SketchInk
+import com.cipherwell.notezero.model.SketchPoint
+import com.cipherwell.notezero.model.SketchShapeKind
+import com.cipherwell.notezero.model.SketchWidth
+import com.cipherwell.notezero.ui.sketch.SketchEditorState
+import com.cipherwell.notezero.ui.sketch.SketchTool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -90,6 +97,16 @@ class EditorViewModel(
          * a draft. A new session reloads the note (see [loadDraft]).
          */
         val sessionCleared: Boolean = false,
+        /**
+         * The note's encrypted vector ink layer: document, active tool and bounded undo/redo
+         * (`SketchEditorState`). Loaded once from `Item.sketch`, persisted through the
+         * repository-owned `saveSketch`, and dropped on lock/session clear.
+         */
+        val ink: SketchEditorState = SketchEditorState(),
+        /** True while the in-memory ink differs from the last loaded/saved sketch. */
+        val inkDirty: Boolean = false,
+        /** Ink autosave lifecycle; independent from the text [saveStatus]. */
+        val inkSaveStatus: SaveStatus = SaveStatus.IDLE,
     ) {
         val wordCount: Int get() = TextMetrics.wordCount(body)
         val characterCount: Int get() = TextMetrics.characterCount(body)
@@ -103,9 +120,16 @@ class EditorViewModel(
     private val saveMutex = Mutex()
     private var autosaveJob: Job? = null
 
+    /** Ink is saved through a separate mutex/timer so a text save never blocks it. */
+    private val inkSaveMutex = Mutex()
+    private var inkAutosaveJob: Job? = null
+
     /** Title/body as last loaded from or written to the repository. */
     private var baseTitle: String = ""
     private var baseBody: String = ""
+
+    /** Ink document as last loaded from or written to the repository. */
+    private var baseInkDocument: SketchDocument = SketchDocument()
 
     init {
         viewModelScope.launch { loadDraft() }
@@ -142,15 +166,19 @@ class EditorViewModel(
         }
         baseTitle = item.title
         baseBody = item.body
+        baseInkDocument = item.sketch ?: SketchDocument()
         undoStack.clear()
         redoStack.clear()
         autosaveJob?.cancel()
+        inkAutosaveJob?.cancel()
+        inkAutosaveJob = null
         _state.value = EditorState(
             loading = false,
             title = item.title,
             body = item.body,
             kind = item.kind,
             lastSavedAt = item.updatedAt.takeIf { it > 0L },
+            ink = SketchEditorState().loaded(baseInkDocument),
         )
     }
 
@@ -163,10 +191,13 @@ class EditorViewModel(
         if (_state.value.sessionCleared) return
         autosaveJob?.cancel()
         autosaveJob = null
+        inkAutosaveJob?.cancel()
+        inkAutosaveJob = null
         undoStack.clear()
         redoStack.clear()
         baseTitle = ""
         baseBody = ""
+        baseInkDocument = SketchDocument()
         _state.value = EditorState(
             loading = false,
             kind = _state.value.kind,
@@ -242,6 +273,56 @@ class EditorViewModel(
         val updated = ChecklistMarkdown.toggle(current.body, index)
         if (updated != current.body) updateBody(updated)
     }
+
+    // ---- Ink layer -----------------------------------------------------------
+
+    /**
+     * Applies a pure [SketchEditorState] transition to the ink layer. Tool/palette changes do
+     * not dirty the ink; document changes schedule the debounced [flushInk]. Input that the
+     * sketch model bounds reject is dropped by `SketchEditorState` itself, so a hostile or
+     * overlong gesture can never make the save path throw.
+     */
+    private fun updateInk(transform: (SketchEditorState) -> SketchEditorState) {
+        val current = _state.value
+        if (current.loading || current.missing || current.sessionCleared) return
+        val next = transform(current.ink)
+        if (next == current.ink) return
+        val dirty = next.document !== baseInkDocument && next.document != baseInkDocument
+        _state.value = current.copy(
+            ink = next,
+            inkDirty = dirty,
+            inkSaveStatus = when {
+                dirty -> SaveStatus.PENDING
+                // Reverting to the last-saved ink clears a previous save error.
+                current.inkSaveStatus == SaveStatus.ERROR -> SaveStatus.IDLE
+                else -> current.inkSaveStatus
+            },
+        )
+        if (dirty) scheduleInkAutosave() else inkAutosaveJob?.cancel()
+    }
+
+    fun selectInkTool(tool: SketchTool) = updateInk { it.withTool(tool) }
+
+    fun selectInkShapeKind(kind: SketchShapeKind) = updateInk { it.withShapeKind(kind) }
+
+    fun selectInkColor(ink: SketchInk) = updateInk { it.withInk(ink) }
+
+    fun selectInkWidth(width: SketchWidth) = updateInk { it.withWidth(width) }
+
+    /** Commits one freehand pen/highlighter stroke; a single tap becomes a dot. */
+    fun addInkStroke(points: List<SketchPoint>) = updateInk { it.addStroke(points) }
+
+    fun addInkShape(start: SketchPoint, end: SketchPoint) = updateInk { it.addShape(start, end) }
+
+    fun eraseInk(path: List<SketchPoint>) = updateInk { it.erase(path) }
+
+    fun lassoInk(polygon: List<SketchPoint>) = updateInk { it.lasso(polygon) }
+
+    fun clearInk() = updateInk { it.clearContent() }
+
+    fun undoInk() = updateInk { it.undo() }
+
+    fun redoInk() = updateInk { it.redo() }
 
     // ---- Saving --------------------------------------------------------------
 
@@ -325,6 +406,88 @@ class EditorViewModel(
         return flush(force = true)
     }
 
+    // ---- Ink saving ----------------------------------------------------------
+
+    private fun scheduleInkAutosave() {
+        inkAutosaveJob?.cancel()
+        inkAutosaveJob = viewModelScope.launch {
+            delay(INK_SAVE_DEBOUNCE_MS)
+            flushInk()
+        }
+    }
+
+    /**
+     * Persists the ink layer through the repository-owned `saveSketch` (empty ink clears to
+     * `null`). Returns true when the current ink is on disk afterwards. Never writes while the
+     * vault is not UNLOCKED; a lock race drops the in-memory ink instead of retrying.
+     */
+    suspend fun flushInk(): Boolean = inkSaveMutex.withLock {
+        val current = _state.value
+        if (current.loading || current.missing || current.sessionCleared) return@withLock false
+        if (!current.inkDirty) {
+            if (current.inkSaveStatus == SaveStatus.ERROR) {
+                _state.value = current.copy(inkSaveStatus = SaveStatus.IDLE)
+            }
+            return@withLock true
+        }
+        if (repository.status.value != VaultStatus.UNLOCKED) return@withLock false
+
+        _state.value = _state.value.copy(inkSaveStatus = SaveStatus.SAVING)
+        return@withLock try {
+            val document = current.ink.document
+            val saved = repository.saveSketch(
+                itemId,
+                document.takeUnless { it.isEmpty },
+            )
+            if (!saved) {
+                _state.value = _state.value.copy(
+                    inkSaveStatus = SaveStatus.ERROR,
+                    inkDirty = true,
+                )
+                false
+            } else {
+                baseInkDocument = document
+                val latest = _state.value
+                val stillDirty = latest.ink.document !== baseInkDocument &&
+                    latest.ink.document != baseInkDocument
+                _state.value = latest.copy(
+                    inkDirty = stillDirty,
+                    inkSaveStatus = if (stillDirty) SaveStatus.PENDING else SaveStatus.SAVED,
+                )
+                if (stillDirty) scheduleInkAutosave()
+                true
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (locked: IllegalStateException) {
+            if (repository.status.value != VaultStatus.UNLOCKED) {
+                clearDecryptedState()
+                false
+            } else {
+                _state.value = _state.value.copy(
+                    inkSaveStatus = SaveStatus.ERROR,
+                    inkDirty = true,
+                )
+                false
+            }
+        } catch (error: Exception) {
+            _state.value = _state.value.copy(
+                inkSaveStatus = SaveStatus.ERROR,
+                inkDirty = true,
+            )
+            false
+        }
+    }
+
+    /** Leave-time ink flush: cancels the debounce and writes the latest ink immediately. */
+    suspend fun saveInkOnLeave(): Boolean {
+        inkAutosaveJob?.cancel()
+        val current = _state.value
+        if (current.sessionCleared) return false
+        if (!current.inkDirty) return true
+        return flushInk()
+    }
+
     /** Conflict resolution: keep the local draft and overwrite the repository copy. */
     fun overwriteWithLocalDraft() {
         autosaveJob?.cancel()
@@ -363,6 +526,9 @@ class EditorViewModel(
     companion object {
         /** Autosave debounce required by the product spec. */
         const val AUTOSAVE_DEBOUNCE_MS = 800L
+
+        /** Ink debounce required by the phase-19 contract (>= 400 ms). */
+        const val INK_SAVE_DEBOUNCE_MS = 500L
 
         private const val UNDO_LIMIT = 100
     }

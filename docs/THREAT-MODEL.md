@@ -163,6 +163,19 @@ its PendingIntent is immutable and its receiver is not exported. The only effect
 is the same pending quick-capture request as the launcher shortcut, which is honoured only
 after a successful unlock.
 
+### 3.9.11 Note ink layer (increment 20)
+
+Note ink is a first-class part of the note, not an attachment. Normalised vector strokes/shapes
+live in the note's `Item.sketch` inside the existing AES-256-GCM item envelope (`ItemCodec`
+payload v6), are preserved by `saveItem`, included in encrypted backup v2 and only readable while
+the vault is unlocked. The editor loads it once, debounces saves through `saveSketch`, flushes on
+leave, and drops the in-memory document on lock/session-clear without writing. No PNG, sidecar
+file, plaintext Room column or cache is created by the ink path; drawing-only notes are content
+(not trashed as empty). The vector bounds are those of `SketchDocument`; pointer samples are
+normalised and bounded; save failures are non-secret. The only plaintext egress remains the
+explicit, warning-first note/PDF/legacy-sketch export flows. Removed PNG drawing canvas/attachment
+and blank-PDF/drawing creation entry points shrink the plaintext and document-creation surface.
+
 ### 3.9.10 Drawing-studio export (increment 19)
 
 The only path that writes sketch content outside the vault is the user-initiated **export** behind

@@ -5,8 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Backing out of the editor trashes only notes that never got content. Attachments are
- * content: a note with a drawing/photo/file and no text must survive (device QA finding).
+ * Backing out of the editor trashes only notes that never got content. Attachments and the
+ * encrypted note ink layer are content: a note with a drawing/photo/file/ink and no text must
+ * survive (device QA finding).
  */
 class EditorLeaveTest {
 
@@ -17,7 +18,8 @@ class EditorLeaveTest {
         loading: Boolean = false,
         missing: Boolean = false,
         sessionCleared: Boolean = false,
-    ) = shouldTrashOnLeave(title, body, attachmentCount, loading, missing, sessionCleared)
+        hasInk: Boolean = false,
+    ) = shouldTrashOnLeave(title, body, attachmentCount, loading, missing, sessionCleared, hasInk)
 
     @Test
     fun `brand-new blank note is trashed on leave`() {
@@ -38,6 +40,20 @@ class EditorLeaveTest {
     fun `attachment-only note is kept`() {
         assertFalse(shouldTrash(attachmentCount = 1))
         assertFalse(shouldTrash(title = "", body = "", attachmentCount = 3))
+    }
+
+    @Test
+    fun `ink-only note is kept`() {
+        assertFalse(shouldTrash(hasInk = true))
+        assertFalse(shouldTrash(title = "", body = "", attachmentCount = 0, hasInk = true))
+    }
+
+    @Test
+    fun `ink does not keep a note that was never supposed to be saved`() {
+        // A cleared session is not "empty": the vault is locked and nothing may be written.
+        assertFalse(shouldTrash(hasInk = true, sessionCleared = true))
+        assertFalse(shouldTrash(hasInk = true, loading = true))
+        assertFalse(shouldTrash(hasInk = true, missing = true))
     }
 
     @Test

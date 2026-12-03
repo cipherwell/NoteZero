@@ -83,7 +83,6 @@ import com.cipherwell.notezero.model.ItemKind
 import com.cipherwell.notezero.model.ReadingState
 import com.cipherwell.notezero.ui.attachments.AttachmentImages
 import com.cipherwell.notezero.ui.attachments.DrawingFormat
-import com.cipherwell.notezero.ui.components.common.NzFab
 import com.cipherwell.notezero.ui.components.common.NzIconButton
 import com.cipherwell.notezero.ui.locks.LockVisibility
 import com.cipherwell.notezero.ui.pdf.PdfViewerScreen
@@ -178,12 +177,10 @@ fun LibraryScreen(
     var previewImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var previewFailed by remember { mutableStateOf(false) }
     var openSketchId by remember { mutableStateOf<String?>(null) }
-    var creatingSketch by remember { mutableStateOf(false) }
 
     val importFailedNotice = stringResource(R.string.library_import_failed)
     val untitledBookTitle = stringResource(R.string.book_untitled)
     val importUnsupportedNotice = stringResource(R.string.library_import_unsupported)
-    val sketchSaveFailedNotice = stringResource(R.string.sketch_save_failed)
 
     val entries = remember(flowItems, folders, verifiedLockedIds, filter) {
         buildLibraryEntries(flowItems, folders, verifiedLockedIds, filter)
@@ -246,48 +243,6 @@ fun LibraryScreen(
         if (launched.isFailure) repository.endExternalActivity()
     }
 
-    /**
-     * Creates, titles and opens a new standalone sketch.
-     *
-     * The item is created empty (repository `createItem`), titled with the next `Drawing N`
-     * number and saved before the studio opens. If the save throws, the just-created row is
-     * trashed exactly like the import failure path: a failed create never leaves an orphan row
-     * on the shelf. The studio itself owns the encrypted vector + preview from then on.
-     */
-    fun startNewSketch() {
-        importMenuOpen = false
-        if (creatingSketch || importing) return
-        if (repository.status.value != VaultStatus.UNLOCKED) return
-        creatingSketch = true
-        notice = null
-        scope.launch {
-            var createdId: String? = null
-            var opened = false
-            try {
-                val created = repository.createItem(ItemKind.SKETCH_FILE)
-                createdId = created.id
-                // Count includes the just-created row, so the first drawing is "Drawing 1".
-                val number = repository.items.value.count {
-                    it.kind == ItemKind.SKETCH_FILE && !it.trashed
-                }
-                val saved = repository.saveItem(
-                    created.copy(title = context.getString(R.string.sketch_new_name, number)),
-                )
-                openSketchId = saved.id
-                opened = true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                notice = sketchSaveFailedNotice
-            } finally {
-                if (!opened) {
-                    createdId?.let { id -> trashQuietly(repository, id) }
-                }
-                creatingSketch = false
-            }
-        }
-    }
-
     LaunchedEffect(status) {
         if (status != VaultStatus.UNLOCKED) {
             openPdfId = null
@@ -295,7 +250,6 @@ fun LibraryScreen(
             openSketchId = null
             previewTarget = null
             importing = false
-            creatingSketch = false
         }
     }
 
@@ -406,20 +360,6 @@ fun LibraryScreen(
                                 onClick = { launchPicker(book = true) },
                                 modifier = Modifier.testTag("library_import_epub"),
                             )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.library_new_sketch),
-                                        style = NoteZeroType.Callout,
-                                    )
-                                },
-                                onClick = { startNewSketch() },
-                                enabled = !creatingSketch && !importing,
-                                modifier = Modifier
-                                    .heightIn(min = NoteZeroSpacing.minTarget)
-                                    .testTag("library_new_sketch"),
-                            )
                         }
                     }
                 }
@@ -519,11 +459,7 @@ fun LibraryScreen(
                             start = NoteZeroSpacing.m,
                             end = NoteZeroSpacing.m,
                             top = NoteZeroSpacing.xs,
-                            bottom = if (filter == LibraryFilter.DRAWINGS) {
-                                NoteZeroSpacing.xxxl + 72.dp
-                            } else {
-                                NoteZeroSpacing.xxxl
-                            },
+                            bottom = NoteZeroSpacing.xxxl,
                         ),
                         verticalArrangement = Arrangement.spacedBy(NoteZeroSpacing.xs),
                     ) {
@@ -552,23 +488,6 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-
-        // New-drawing action mirrored as a FAB while the Drawings shelf is open; the same
-        // action also lives in the import menu for the other filters.
-        if (pdfId == null && bookId == null && sketchId == null && previewTarget == null &&
-            filter == LibraryFilter.DRAWINGS &&
-            status == VaultStatus.UNLOCKED
-        ) {
-            NzFab(
-                icon = Icons.Filled.Add,
-                contentDescription = stringResource(R.string.cd_library_new_sketch),
-                onClick = { startNewSketch() },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(NoteZeroSpacing.l)
-                    .testTag("library_new_sketch_fab"),
-            )
         }
 
         // Full-screen in-memory drawing preview: bytes are decoded from the vault into a

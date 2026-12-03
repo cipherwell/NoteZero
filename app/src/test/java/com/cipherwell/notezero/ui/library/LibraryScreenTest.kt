@@ -19,7 +19,6 @@ import com.cipherwell.notezero.ui.FakeNoteRepository
 import com.cipherwell.notezero.ui.UiTestBase
 import com.cipherwell.notezero.ui.reader.EpubTestData
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,19 +94,6 @@ class LibraryScreenTest : UiTestBase() {
             attachment("att-$id", "drawing-20260101-120000.png", "image/png"),
         ),
     )
-
-    /**
-     * Thin wrapper that makes the encrypted-save step fail for sketches only, so the
-     * new-drawing failure path can be asserted without touching the shared fake.
-     */
-    private class FailingSketchSaveRepository(
-        private val delegate: NoteRepository,
-    ) : NoteRepository by delegate {
-        override suspend fun saveItem(item: Item): Item {
-            if (item.kind == ItemKind.SKETCH_FILE) throw IllegalStateException("simulated save failure")
-            return delegate.saveItem(item)
-        }
-    }
 
     private fun sketchItem(
         id: String,
@@ -348,6 +334,25 @@ class LibraryScreenTest : UiTestBase() {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("PDF document").assertExists()
         composeRule.onNodeWithText("E-book (EPUB, FB2, TXT, Comic)").assertExists()
+        // Note-first pivot: the import menu no longer offers creating a new drawing.
+        composeRule.onNodeWithTag("library_new_sketch").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the drawings shelf has no new drawing fab`() {
+        val repository = EpubTestData.unlockedRepository(
+            listOf(sketchItem(id = "sketch-1", title = "Legacy sketch")),
+        )
+        showLibrary(repository)
+
+        composeRule.onNodeWithTag("library_new_sketch_fab").assertDoesNotExist()
+        composeRule.onNodeWithTag("library_filter_drawings").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, rowCount())
+        composeRule.onNodeWithTag("library_new_sketch_fab").assertDoesNotExist()
+        // Legacy drawings stay viewable/editable even though they can no longer be created.
+        composeRule.onNodeWithTag("library_item").performClick()
+        waitForTag("sketch_studio")
     }
 
     @Test
@@ -414,69 +419,6 @@ class LibraryScreenTest : UiTestBase() {
         composeRule.onNodeWithTag("sketch_back").performClick()
         waitForTag("library_item")
         composeRule.onNodeWithTag("library_screen").assertExists()
-    }
-
-    @Test
-    fun `the new drawing menu action creates a titled sketch and opens the studio`() {
-        val repository = EpubTestData.unlockedRepository()
-        showLibrary(repository)
-
-        composeRule.onNodeWithTag("library_import").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("library_new_sketch").performClick()
-
-        waitForTag("sketch_studio")
-        composeRule.waitUntil(5_000) {
-            repository.items.value.any { it.kind == ItemKind.SKETCH_FILE && it.title.isNotBlank() }
-        }
-        val sketch = repository.items.value.single { it.kind == ItemKind.SKETCH_FILE }
-        assertFalse(sketch.trashed)
-        assertEquals("Drawing 1", sketch.title)
-
-        // Opening the studio rotates into the drawing route; back returns to the shelf.
-        composeRule.onNodeWithTag("sketch_back").performClick()
-        waitForTag("library_item")
-        composeRule.onNodeWithTag("library_filter_drawings").performClick()
-        composeRule.waitForIdle()
-        assertEquals(1, rowCount())
-        composeRule.onNodeWithText("Drawing 1").assertExists()
-    }
-
-    @Test
-    fun `the drawings filter offers a new drawing fab`() {
-        val repository = EpubTestData.unlockedRepository()
-        showLibrary(repository)
-
-        composeRule.onNodeWithTag("library_new_sketch_fab").assertDoesNotExist()
-        composeRule.onNodeWithTag("library_filter_drawings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("library_new_sketch_fab").assertExists()
-
-        composeRule.onNodeWithTag("library_new_sketch_fab").performClick()
-        waitForTag("sketch_studio")
-        composeRule.waitUntil(5_000) {
-            repository.items.value.any { it.kind == ItemKind.SKETCH_FILE }
-        }
-    }
-
-    @Test
-    fun `a failed new drawing save leaves no orphan row`() {
-        val fake = EpubTestData.unlockedRepository()
-        val repository = FailingSketchSaveRepository(fake)
-        showLibrary(repository)
-
-        composeRule.onNodeWithTag("library_import").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("library_new_sketch").performClick()
-
-        // The failure is surfaced and the just-created row is trashed, not left on the shelf.
-        composeRule.waitUntil(5_000) {
-            fake.items.value.none { it.kind == ItemKind.SKETCH_FILE && !it.trashed }
-        }
-        composeRule.waitForIdle()
-        assertEquals(0, rowCount())
-        composeRule.onNodeWithTag("library_notice").assertExists()
-        composeRule.onNodeWithTag("sketch_studio").assertDoesNotExist()
     }
 
     @Test

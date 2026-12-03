@@ -45,7 +45,7 @@ import com.cipherwell.notezero.ui.theme.NoteZeroType
  * full-screen dialog window can be laid out taller than the visible display, which pushed the
  * last option under the gesture bar in device QA. An overlay inside the app window inherits the
  * real window bounds and insets, so the sheet always sits above the navigation bar; the content
- * is also scrollable and capped, so a large font scale can never hide the PDF option.
+ * is also scrollable and capped, so a large font scale can never hide an option.
  *
  * Dismissal: tapping the scrim or the system back (the shell's BackHandler path is unchanged;
  * the scrim is a full-size clickable target). The glyph is decorative and hidden from
@@ -55,9 +55,7 @@ import com.cipherwell.notezero.ui.theme.NoteZeroType
 fun CreateSheet(
     onDismiss: () -> Unit,
     onCreateNote: () -> Unit,
-    onCreateDrawing: () -> Unit,
     onCreateCode: () -> Unit,
-    onCreatePdf: () -> Unit,
 ) {
     BackHandler { onDismiss() }
     val colors = LocalNoteZeroColors.current
@@ -110,25 +108,11 @@ fun CreateSheet(
                     onClick = onCreateNote,
                 )
                 CreateOption(
-                    glyph = "✎",
-                    title = stringResource(R.string.create_drawing),
-                    subtitle = stringResource(R.string.create_drawing_subtitle),
-                    tag = "create_drawing",
-                    onClick = onCreateDrawing,
-                )
-                CreateOption(
                     glyph = "</>",
                     title = stringResource(R.string.create_code),
                     subtitle = stringResource(R.string.create_code_subtitle),
                     tag = "create_code",
                     onClick = onCreateCode,
-                )
-                CreateOption(
-                    glyph = "PDF",
-                    title = stringResource(R.string.create_pdf),
-                    subtitle = stringResource(R.string.create_pdf_subtitle),
-                    tag = "create_pdf",
-                    onClick = onCreatePdf,
                 )
             }
         }

@@ -125,7 +125,6 @@ fun NotesListScreen(
     var pdfItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var codeItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var bookItemId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editorOpenDrawing by rememberSaveable { mutableStateOf(false) }
 
     // Workspace deep link: a note/code file tapped in the Workspace opens in this shell.
     LaunchedEffect(requestedItemId) {
@@ -192,8 +191,6 @@ fun NotesListScreen(
             itemId = openItemId,
             onClose = { editorItemId = null },
             biometricPrompt = biometricPrompt,
-            openDrawingOnStart = editorOpenDrawing,
-            onOpenDrawingConsumed = { editorOpenDrawing = false },
         )
         return
     }
@@ -224,26 +221,9 @@ fun NotesListScreen(
                     if (created != null) editorItemId = created.id
                 }
             },
-            onCreateDrawing = {
-                showCreateSheet = false
-                createScope.launch {
-                    val created = viewModel.createNote(folderForCreate)
-                    if (created != null) {
-                        editorOpenDrawing = true
-                        editorItemId = created.id
-                    }
-                }
-            },
             onCreateCode = {
                 showCreateSheet = false
                 showNewCodeDialog = true
-            },
-            onCreatePdf = {
-                showCreateSheet = false
-                createScope.launch {
-                    val created = viewModel.createPdf(folderForCreate)
-                    if (created != null) pdfItemId = created.id
-                }
             },
         )
     }
