@@ -152,6 +152,9 @@ fun NoteEditorScreen(
     var showInkClearDialog by rememberSaveable { mutableStateOf(false) }
     var inkClearedNotice by remember { mutableStateOf(false) }
     var panMode by rememberSaveable { mutableStateOf(false) }
+    // One scroll position shared by Draw and Preview, so two-finger Draw scrolling and mode
+    // switches keep the note's place.
+    val noteScrollState = rememberScrollState()
     val drawing = editorMode == EditorMode.DRAW
 
     // The body field keeps its own TextFieldValue so the table helpers can insert/edit at
@@ -602,6 +605,7 @@ fun NoteEditorScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .testTag("editor_preview"),
+                                scrollState = noteScrollState,
                                 pageBackground = {
                                     NotePaperBackground(
                                         template = state.ink.document.template,
@@ -616,6 +620,9 @@ fun NoteEditorScreen(
                                         ink = state.ink.ink,
                                         width = state.ink.width,
                                         interactive = !panMode,
+                                        onScrollBy = { delta ->
+                                            noteScrollState.dispatchRawDelta(delta)
+                                        },
                                         onStroke = { points ->
                                             inkClearedNotice = false
                                             viewModel.addInkStroke(points)
@@ -652,6 +659,7 @@ fun NoteEditorScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .testTag("editor_preview"),
+                                scrollState = noteScrollState,
                                 pageBackground = if (hasPaper) {
                                     {
                                         NotePaperBackground(

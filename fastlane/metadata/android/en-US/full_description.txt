@@ -18,7 +18,7 @@ Features:
 - PDF annotation editor: ink, highlighter, highlight boxes, sticky notes, eraser, undo/redo and colour/width tools; annotations are encrypted with your vault and can be exported as a flattened annotated PDF copy
 - PDF page tools: rotate, delete, reorder and insert blank pages, then save a new encrypted flattened PDF copy; annotations follow their page and the original document is never modified
 - Visual PDF navigation: in-memory page thumbnails in a Pages overview, encrypted bookmark rows and page-tools previews (no thumbnail cache)
-- Draw directly on a note with pen, highlighter, eraser, lasso and shapes; choose ruled, grid or dotted paper; ink is encrypted with the note and is never a separate PNG file
+- Draw directly on a note with pen, highlighter, eraser, lasso and shapes; choose ruled, grid or dotted paper; one finger draws and two fingers scroll; ink is encrypted with the note and is never a separate PNG file
 - Import PDFs and e-books, read them offline, and export explicit flattened copies behind an unencrypted-copy warning
 - A drawing studio for standalone sketches: pen, highlighter, eraser, lasso, line/rectangle/ellipse/arrow shapes, 7 colours, 3 widths, blank/ruled/grid/dotted paper, undo/redo, zoom/pan and rename; sketches are encrypted vector documents with encrypted previews, editable at any size
 - Quick capture: a "New note" launcher shortcut works even while the vault is locked — the note is created only after you unlock

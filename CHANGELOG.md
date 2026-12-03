@@ -3,6 +3,23 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — two-finger scrolling in Draw mode (2026-12-03, increment 22)
+
+### Added
+- Draw mode now supports **two-finger vertical scrolling** while keeping the pen active: a second
+  pointer cancels the in-progress draft and dispatches the drag to the shared note scroll state;
+  one finger still draws. Pan mode remains as the explicit one-finger navigation toggle.
+- `MarkdownPreview` accepts an external `ScrollState` so Draw and Preview share the same scroll
+  position across mode switches; the hint now reads “One finger draws; two fingers scroll.”
+- Test: Robolectric multi-touch gesture proves two-finger navigation commits no ink; full
+  **1535 unit / 0 failures / 123 classes**, **43/43 instrumented**.
+
+### Verified (measured)
+- Robolectric multi-pointer test passes; full unit/instrumented suites green. Emulator visual QA
+  from increment 21 covers the paper/pan UI; two-finger input is covered by the Compose test
+  because adb cannot inject a reliable two-pointer drag.
+- Reproducible APK/AAB hashes in VERIFICATION §27.
+
 ## [Unreleased] — note paper templates + Pan mode (2026-12-03, increment 21)
 
 ### Added

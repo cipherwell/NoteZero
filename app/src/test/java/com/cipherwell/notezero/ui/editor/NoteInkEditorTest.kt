@@ -132,7 +132,7 @@ class NoteInkEditorTest {
 
         composeRule.onNodeWithTag("editor_ink_layer").assertExists()
         composeRule.onNodeWithTag("editor_ink_hint").assertExists()
-        composeRule.onNodeWithText("Ink is encrypted with this note.").assertExists()
+        composeRule.onNodeWithText("Ink is encrypted with this note. One finger draws; two fingers scroll.").assertExists()
         composeRule.onNodeWithTag("editor_draw_toggle").assertExists()
 
         composeRule.onNodeWithTag("editor_body").assertDoesNotExist()
@@ -299,6 +299,25 @@ class NoteInkEditorTest {
             stored?.template,
         )
         assertTrue(stored!!.strokes.isEmpty())
+    }
+
+    @Test
+    fun `two finger drag scrolls without committing ink`() {
+        openEditor(body = "hello")
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(0, Offset(80f, 200f))
+            down(1, Offset(240f, 200f))
+            moveBy(0, Offset(0f, -180f))
+            moveBy(1, Offset(0f, -180f))
+            up(0)
+            up(1)
+        }
+        composeRule.waitForIdle()
+
+        leaveEditor()
+        assertNull("two-finger navigation must not commit ink", storedSketch())
     }
 
     @Test

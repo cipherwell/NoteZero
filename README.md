@@ -6,7 +6,7 @@
 underneath.** No account. No cloud. No network permission. Your notes never leave the device
 except through your own encrypted backup or an explicit unencrypted export you confirm.
 
-> Status: **note-first pivot (increment 21)** — 2026-12-03.
+> Status: **note-first pivot (increment 22)** — 2026-12-03.
 > NoteZero is now built around **one note canvas**, inspired by Notability's interaction model
 > but fully local and encrypted: typed Markdown notes now carry an **encrypted vector ink layer
 > drawn directly over the note** — pen, highlighter, eraser, lasso and shapes — with undo/redo,
@@ -16,7 +16,7 @@ except through your own encrypted backup or an explicit unencrypted export you c
 > creation were removed. Imported PDFs/EPUBs and existing legacy drawings remain readable,
 > annotatable and exportable.
 >
-> Builds are green: **1534 unit tests / 0 failures / 123 classes** and **43/43 instrumented
+> Builds are green: **1535 unit tests / 0 failures / 123 classes** and **43/43 instrumented
 > tests** (including the new note-ink E2E flow); signed **APK + AAB releases are byte-for-byte
 > reproducible**. Product research, deliberate differences and the next note-first phases are in
 > [docs/NOTABILITY-PIVOT.md](docs/NOTABILITY-PIVOT.md); contracts in
@@ -42,8 +42,8 @@ except through your own encrypted backup or an explicit unencrypted export you c
   creation path are gone; the note's Attachments remains empty when you draw. Existing legacy
   drawing attachments/sketches still open.
 - **Paper templates**: Blank/Ruled/Grid/Dotted render behind the typed content and ink; the
-  choice is part of the encrypted ink document and survives leave/reopen. **Pan** toggles a
-  non-drawing mode so long notes can be scrolled without adding ink.
+  choice is part of the encrypted ink document and survives leave/reopen. **Two fingers scroll**
+  while one finger draws; **Pan** remains a one-finger non-drawing mode.
 - **Measured device QA**: created a note, selected Grid, typed Markdown, drew a pen stroke over
   the text, switched to Pan and scrolled, left and reopened — grid, ink and text all restored;
   Attachments stayed **No attachments**; no plaintext ink/cache file.

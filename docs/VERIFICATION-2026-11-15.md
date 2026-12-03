@@ -1317,3 +1317,46 @@ THREAT-MODEL §3.9.11.
 - Note export/print still does not include the ink/template layer.
 - Themed guides avoid the white-paper/dark-theme readability problem; the legacy standalone
   studio remains white for portable PNG export.
+
+---
+
+## 27. Increment 22 — two-finger scrolling in Draw mode (2026-12-03)
+
+Scope: keep the pen active while long notes are navigated. Decision: DECISIONS #32 (Pan/first
+navigation); implementation: `NoteInkOverlay` + shared `MarkdownPreview` scroll state.
+
+### 27.1 Implementation
+
+| Check | Result |
+|---|---|
+| Two-finger scroll | In Draw, a second pointer cancels the in-progress stroke/shape and converts the gesture to vertical scrolling; one pointer still draws. Scroll delta is dispatched through the shared note `ScrollState` |
+| Shared scroll | `MarkdownPreview` accepts an external `ScrollState`; Draw and Preview share one position, so mode switches keep the reader's place |
+| Pan fallback | `editor_ink_pan` remains for one-finger navigation; choosing a drawing tool exits Pan |
+| Hint | Draw hint: “Ink is encrypted with this note. One finger draws; two fingers scroll.” |
+| Tests | 1 Robolectric multi-touch test proves a two-pointer drag commits no ink; full **1535 unit / 0 failures / 123 classes**; **43/43 instrumented tests OK** |
+
+### 27.2 Verification
+
+| Check | Result |
+|---|---|
+| Unit suite | **1535 / 0 failures / 0 errors / 0 skipped** (123 classes) |
+| Instrumented | **OK (43 tests)** incl. note-ink E2E |
+| Multi-touch test | two-finger drag on `editor_ink_layer` → `storedSketch == null`, no Undo/ink commit |
+| Device limitation | adb cannot inject a reliable two-pointer drag on the emulator, so the multi-touch path is covered by the Compose Robolectric test; increment-21 emulator QA covers the same page/toolbox and one-finger Pan |
+| Security | no storage/payload/permission changes; two-finger navigation writes nothing |
+| Hygiene | no logging/TODO; token lint clean; offline guard OK |
+
+### 27.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `9a5684647cd4dcb0684aff413ec9b3a1335942d3e1eb8e2bfc2fb9c4e3f2f765` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `78ba4860e3985782c492a71de206ab3533cbbe4b8eaee44e3f274bdb7bf47fd6` |
+| Artifacts | `releases/notezero-0.1.0-release.apk/.aab` replaced; SHA256SUMS updated |
+| Certificate | unchanged |
+
+### 27.4 Residual
+
+- Pinch zoom is still queued.
+- Ink still reflows with typed content; fixed page geometry/pagination is the next structural step.
+- Note export/print still excludes the ink layer.

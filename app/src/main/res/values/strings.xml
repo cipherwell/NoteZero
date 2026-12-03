@@ -762,7 +762,7 @@
 
     <!-- Note-first pivot (increment 20): vector ink over notes, no PNG drawing overlay -->
     <string name="editor_draw_toggle">Draw</string>
-    <string name="editor_ink_hint">Ink is encrypted with this note.</string>
+    <string name="editor_ink_hint">Ink is encrypted with this note. One finger draws; two fingers scroll.</string>
     <string name="editor_ink_clear">Clear ink</string>
     <string name="editor_ink_clear_confirm">Clear all ink on this note? This can be undone.</string>
     <string name="editor_ink_cleared">Ink cleared. Undo to restore.</string>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -55,6 +56,9 @@ import com.cipherwell.notezero.ui.theme.NoteZeroType
  * interactive: tapping one calls [onToggleCheckItem] with the zero-based index of that
  * item among all checklist items in the document, and the editor rewrites the Markdown.
  *
+ * [scrollState] lets the Draw mode ink layer drive two-finger scrolling through the same
+ * scroll position the Preview uses, so switching modes keeps the reader's place.
+ *
  * [inkOverlay] is the optional note ink layer (phase 19): it is placed **inside** the
  * scrolling content, on top of the rendered blocks, and is sized to a stable page box
  * (a fixed minimum height, growing with longer notes). Ink coordinates are normalised to that
@@ -68,6 +72,7 @@ fun MarkdownPreview(
     document: BlockDocument,
     onToggleCheckItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
     pageBackground: (@Composable BoxScope.() -> Unit)? = null,
     inkOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
@@ -83,7 +88,7 @@ fun MarkdownPreview(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scrollState),
     ) {
             Box(
                 modifier = Modifier
