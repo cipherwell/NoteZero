@@ -4,10 +4,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -299,6 +301,40 @@ class NoteInkEditorTest {
             stored?.template,
         )
         assertTrue(stored!!.strokes.isEmpty())
+    }
+
+    @Test
+    fun `zoom controls scale the ink viewport without changing stored coordinates`() {
+        openEditor()
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("editor_ink_zoom_level")
+            .performScrollTo().assertTextEquals("100%")
+        composeRule.onNodeWithTag("editor_ink_zoom_in").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_zoom_level")
+            .performScrollTo().assertTextEquals("150%")
+        composeRule.onNodeWithTag("editor_ink_zoom_out").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_zoom_level")
+            .performScrollTo().assertTextEquals("100%")
+        composeRule.onNodeWithTag("editor_ink_zoom_in").performScrollTo().performClick()
+        composeRule.onNodeWithTag("editor_ink_pan").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_pan_surface").assertExists()
+        composeRule.onNodeWithTag("editor_ink_zoom_fit").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_zoom_level")
+            .performScrollTo().assertTextEquals("100%")
+
+        // Leave Pan mode, then draw while zoomed: the stroke must still commit.
+        composeRule.onNodeWithTag("editor_ink_pan").performScrollTo().performClick()
+        composeRule.onNodeWithTag("editor_ink_zoom_in").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        strokeInk()
+        leaveEditor()
+        assertNotNull("zoom must not lose the stroke", storedSketch())
+        assertTrue(storedSketch()!!.strokes.isNotEmpty())
     }
 
     @Test

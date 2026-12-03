@@ -3,6 +3,24 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — note page zoom + viewport pan (2026-12-03, increment 23)
+
+### Added
+- Draw mode **zoom controls**: Zoom out / percentage / Zoom in / Fit, scaling the rendered note
+  page and ink together (100–300%) with a clipped viewport; a **Pan** surface moves the enlarged
+  page. Drawing while zoomed still writes normalised vector ink; Fit resets zoom and pan.
+- Controls reuse the existing Draw toolbar (horizontal scroll) so the page viewport keeps its
+  height; no new storage, payload, permission or network path.
+- Test: Robolectric zoom-controls test (100→150→100, Pan surface, Fit), drawing-while-zoomed
+  round trip; full **1536 unit / 0 failures / 123 classes**, **43/43 instrumented**.
+- Docs: README/ROADMAP/TESTING/STRINGS/NOTABILITY-PIVOT/fastlane; VERIFICATION §28;
+  screenshots 63–64.
+
+### Verified (measured)
+- Emulator QA: 150% zoom enlarged the note text/ink; Pan moved the enlarged page; drawing while
+  zoomed placed ink under the note content after returning to 100%; persisted through Draw/Preview.
+- Reproducible APK/AAB hashes in VERIFICATION §28.
+
 ## [Unreleased] — two-finger scrolling in Draw mode (2026-12-03, increment 22)
 
 ### Added

@@ -1360,3 +1360,50 @@ navigation); implementation: `NoteInkOverlay` + shared `MarkdownPreview` scroll 
 - Pinch zoom is still queued.
 - Ink still reflows with typed content; fixed page geometry/pagination is the next structural step.
 - Note export/print still excludes the ink layer.
+
+---
+
+## 28. Increment 23 — note page zoom + viewport Pan (2026-12-03)
+
+Scope: inspect/enlarge the note page in Draw mode without changing the encrypted ink model.
+Implementation: `NoteEditorScreen` Draw viewport (`editor_ink_viewport`) with `graphicsLayer` zoom
+and translation, controls in the horizontally scrollable ink action row, and a Pan surface for the
+enlarged page.
+
+### 28.1 Implementation
+
+| Check | Result |
+|---|---|
+| Zoom | Zoom out / live percentage / Zoom in / Fit controls; range 100–300%, step 1.5×; rendering scale + translation via `graphicsLayer` around the page; clipped by `editor_ink_viewport` |
+| Pan | `editor_ink_pan` toggles a Pan surface over the viewport when zoomed; drag translates the enlarged page; Fit resets zoom to 100% and pan to origin |
+| Drawing while zoomed | one-finger ink still maps through the page's local coordinates; two-finger scroll and Pan remain; no storage/payload/permission changes |
+| Toolbar | zoom controls live in the existing horizontal-scroll ink action row so the page viewport height does not shrink on small screens (a first attempt with a separate row reduced the page to zero in Robolectric; fixed before tests) |
+| Tests | Robolectric UI test: 100→150→100, Pan surface, Fit, drawing-while-zoomed commits vector ink; full **1536 unit / 0 failures / 123 classes**; **43/43 instrumented OK** |
+
+### 28.2 Emulator device QA
+
+| Step | Evidence |
+|---|---|
+| Zoom | Draw → Zoom in: page text/ink enlarged to **150%** (`63-note-zoom-150`) |
+| Pan | Pan mode + drag moved the enlarged page (`64-note-zoom-pan`), hint shown |
+| Drawing while zoomed | drew a stroke at 150%, returned to 100%: ink remains attached to the note content; Undo enabled |
+| Persistence | Draw/Preview retained the instrumented note's content; no attachment/cache created |
+| Instrumented | full suite **OK (43 tests)** |
+
+### 28.3 Security + release
+
+| Check | Result |
+|---|---|
+| Storage | no changes: zoom/pan are transient UI state; ink remains the encrypted `Item.sketch` |
+| Permissions/deps | none added; only `USE_BIOMETRIC` in the release manifest |
+| Offline/token | offline guard OK; token lint clean |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `be7700d8d1204f06f82faec12148863cc21001a961e909f59767b77b73e0c84e` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `1469b2c8ab286c2add3600e432180d558a46e148b4cdea7e2e8e589b855dbf51` |
+| Artifacts | `releases/notezero-0.1.0-release.apk/.aab` replaced; SHA256SUMS updated; cert unchanged |
+
+### 28.4 Residual
+
+- **Zoom is via visible controls, not a pinch gesture**; pinch-to-zoom is still queued.
+- Ink still reflows with typed content; fixed page geometry/pagination remains the structural gap.
+- Note export/print still excludes ink/paper.
+- Pan is not clamped; Fit is the explicit reset (keeps the implementation simple and testable).

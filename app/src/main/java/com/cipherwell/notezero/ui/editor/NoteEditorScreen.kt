@@ -2,6 +2,7 @@ package com.cipherwell.notezero.ui.editor
 
 import com.cipherwell.notezero.R
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,11 +43,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -76,6 +83,7 @@ import com.cipherwell.notezero.ui.theme.LocalNoteZeroColors
 import com.cipherwell.notezero.ui.theme.NoteZeroSpacing
 import com.cipherwell.notezero.ui.theme.NoteZeroType
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Markdown note editor: source editing with a live block preview, autosave (≈800 ms
@@ -102,6 +110,10 @@ import kotlinx.coroutines.launch
  * [EditorViewModel] — the note's title/body are never loaded into editor state while it is
  * masked, and re-arming the lock from anywhere re-renders the gate immediately.
  */
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 3f
+private const val ZOOM_STEP = 1.5f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteEditorScreen(
@@ -155,6 +167,8 @@ fun NoteEditorScreen(
     // One scroll position shared by Draw and Preview, so two-finger Draw scrolling and mode
     // switches keep the note's place.
     val noteScrollState = rememberScrollState()
+    var zoom by rememberSaveable { mutableStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
     val drawing = editorMode == EditorMode.DRAW
 
     // The body field keeps its own TextFieldValue so the table helpers can insert/edit at
@@ -562,6 +576,7 @@ fun NoteEditorScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
                                     .padding(horizontal = NoteZeroSpacing.m),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(NoteZeroSpacing.xs),
@@ -593,56 +608,122 @@ fun NoteEditorScreen(
                                 ) {
                                     Text(stringResource(R.string.editor_ink_clear), style = NoteZeroType.Caption)
                                 }
+                                TextButton(
+                                    onClick = {
+                                        zoom = (zoom / ZOOM_STEP).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                        if (zoom == MIN_ZOOM) pan = Offset.Zero
+                                    },
+                                    enabled = zoom > MIN_ZOOM,
+                                    modifier = Modifier.testTag("editor_ink_zoom_out"),
+                                ) {
+                                    Text(stringResource(R.string.sketch_zoom_out), style = NoteZeroType.Caption)
+                                }
+                                Text(
+                                    text = "${(zoom * 100).roundToInt()}%",
+                                    style = NoteZeroType.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("editor_ink_zoom_level"),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        zoom = (zoom * ZOOM_STEP).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                    },
+                                    enabled = zoom < MAX_ZOOM,
+                                    modifier = Modifier.testTag("editor_ink_zoom_in"),
+                                ) {
+                                    Text(stringResource(R.string.sketch_zoom_in), style = NoteZeroType.Caption)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        zoom = MIN_ZOOM
+                                        pan = Offset.Zero
+                                    },
+                                    modifier = Modifier.testTag("editor_ink_zoom_fit"),
+                                ) {
+                                    Text(stringResource(R.string.sketch_zoom_reset), style = NoteZeroType.Caption)
+                                }
                             }
                             val document = remember(state.body) {
                                 runCatching { MarkdownBlockCodec.parse(state.body) }
                                     .getOrDefault(BlockDocument(emptyList()))
                             }
-                            MarkdownPreview(
-                                document = document,
-                                onToggleCheckItem = viewModel::toggleChecklistItem,
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .testTag("editor_preview"),
-                                scrollState = noteScrollState,
-                                pageBackground = {
-                                    NotePaperBackground(
-                                        template = state.ink.document.template,
-                                        modifier = Modifier.matchParentSize(),
+                                    .clipToBounds()
+                                    .testTag("editor_ink_viewport"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer(
+                                            scaleX = zoom,
+                                            scaleY = zoom,
+                                            translationX = pan.x,
+                                            translationY = pan.y,
+                                            transformOrigin = TransformOrigin(0f, 0f),
+                                        ),
+                                ) {
+                                    MarkdownPreview(
+                                        document = document,
+                                        onToggleCheckItem = viewModel::toggleChecklistItem,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("editor_preview"),
+                                        scrollState = noteScrollState,
+                                        pageBackground = {
+                                            NotePaperBackground(
+                                                template = state.ink.document.template,
+                                                modifier = Modifier.matchParentSize(),
+                                            )
+                                        },
+                                        inkOverlay = {
+                                            NoteInkOverlay(
+                                                document = state.ink.document,
+                                                tool = state.ink.tool,
+                                                shapeKind = state.ink.shapeKind,
+                                                ink = state.ink.ink,
+                                                width = state.ink.width,
+                                                interactive = !panMode,
+                                                onScrollBy = { delta ->
+                                                    noteScrollState.dispatchRawDelta(delta)
+                                                },
+                                                onStroke = { points ->
+                                                    inkClearedNotice = false
+                                                    viewModel.addInkStroke(points)
+                                                },
+                                                onShape = { start, end ->
+                                                    inkClearedNotice = false
+                                                    viewModel.addInkShape(start, end)
+                                                },
+                                                onErase = { path ->
+                                                    inkClearedNotice = false
+                                                    viewModel.eraseInk(path)
+                                                },
+                                                onLasso = { polygon ->
+                                                    inkClearedNotice = false
+                                                    viewModel.lassoInk(polygon)
+                                                },
+                                                modifier = Modifier.matchParentSize(),
+                                            )
+                                        },
                                     )
-                                },
-                                inkOverlay = {
-                                    NoteInkOverlay(
-                                        document = state.ink.document,
-                                        tool = state.ink.tool,
-                                        shapeKind = state.ink.shapeKind,
-                                        ink = state.ink.ink,
-                                        width = state.ink.width,
-                                        interactive = !panMode,
-                                        onScrollBy = { delta ->
-                                            noteScrollState.dispatchRawDelta(delta)
-                                        },
-                                        onStroke = { points ->
-                                            inkClearedNotice = false
-                                            viewModel.addInkStroke(points)
-                                        },
-                                        onShape = { start, end ->
-                                            inkClearedNotice = false
-                                            viewModel.addInkShape(start, end)
-                                        },
-                                        onErase = { path ->
-                                            inkClearedNotice = false
-                                            viewModel.eraseInk(path)
-                                        },
-                                        onLasso = { polygon ->
-                                            inkClearedNotice = false
-                                            viewModel.lassoInk(polygon)
-                                        },
-                                        modifier = Modifier.matchParentSize(),
+                                }
+                                if (panMode && zoom > MIN_ZOOM) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .pointerInput(zoom) {
+                                                detectDragGestures { change, dragAmount ->
+                                                    change.consume()
+                                                    pan += dragAmount
+                                                }
+                                            }
+                                            .testTag("editor_ink_pan_surface"),
                                     )
-                                },
-                            )
+                                }
+                            }
                         }
 
                         EditorMode.PREVIEW -> {
