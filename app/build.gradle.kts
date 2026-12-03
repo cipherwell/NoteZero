@@ -94,7 +94,13 @@ android {
       isIncludeAndroidResources = true
       // Robolectric + Compose tests allocate native bitmaps/fonts across a large suite; the
       // Gradle default 512 MiB worker heap can GC-thrash until Compose reports AppNotIdle on CI.
-      all { test -> test.maxHeapSize = "2g" }
+      all { test ->
+        test.maxHeapSize = "2g"
+        // Robolectric/Compose tests share a process; a leaked composition/coroutine in one class
+        // can make the next Compose test time out with AppNotIdle on slow CI workers. Isolate
+        // each test class in its own JVM (cost: a few seconds per class, deterministic results).
+        test.forkEvery = 1
+      }
     }
   }
   // Keep the APK free of dependency blob metadata so builds stay reproducible.

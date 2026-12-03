@@ -141,7 +141,7 @@ Commands:
 | Offline guarantee | `./scripts/check-offline.sh --gradle` | exit 0 |
 | Release signing | `apksigner verify --print-certs app-release.apk` | NoteZero upload key SHA-256 `FA:CA:DD:67:…:92:78` |
 
-Unit tests run with a **2 GiB** worker heap (`testOptions.unitTests.all { maxHeapSize = "2g" }`); the old 512 MiB default could GC-thrash long Robolectric/Compose runs until Espresso reported `AppNotIdle` on CI.
+Unit tests run with a **2 GiB** worker heap and **one fresh JVM per test class** (`unitTests.all { maxHeapSize = "2g"; forkEvery = 1 }`). The old single 512 MiB worker could accumulate Robolectric/Compose state and GC-thrash long runs until Espresso reported `AppNotIdle` on CI; class isolation keeps the suite deterministic.
 
 Per-area counts: crypto 61, data 125, model 65, security 5, code engine 143, ui code 121,
 ui attachments 88, ui notes 91, ui editor 74, other UI 62, backup 33, ui locks 18, ui screens 12,
