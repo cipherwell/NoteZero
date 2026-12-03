@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -68,12 +69,13 @@ import com.cipherwell.notezero.ui.theme.NoteZeroType
  * `stringResource`; tags are the frozen contract ids used by the tests.
  */
 
-/** Top bar: back (flushes the pending save), current title, rename. */
+/** Top bar: back (flushes the pending save), current title, export, rename. */
 @Composable
 internal fun SketchTopBar(
     title: String,
     onBack: () -> Unit,
     onRename: () -> Unit,
+    onExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -100,6 +102,12 @@ internal fun SketchTopBar(
                 .testTag("sketch_title"),
         )
         NzIconButton(
+            icon = Icons.Filled.Share,
+            contentDescription = stringResource(R.string.cd_sketch_export),
+            onClick = onExport,
+            modifier = Modifier.testTag("sketch_export"),
+        )
+        NzIconButton(
             icon = Icons.Filled.Edit,
             contentDescription = stringResource(R.string.sketch_rename),
             onClick = onRename,
@@ -108,12 +116,13 @@ internal fun SketchTopBar(
     }
 }
 
-/** Non-blocking status line under the top bar (save failure / clear confirmation). */
+/** Non-blocking status line under the top bar (save failure / clear / export notices). */
 @Composable
 internal fun SketchStatusLine(
     text: String,
     tone: SketchStatusTone,
     modifier: Modifier = Modifier,
+    tag: String? = null,
 ) {
     Text(
         text = text,
@@ -126,7 +135,7 @@ internal fun SketchStatusLine(
             .fillMaxWidth()
             .padding(horizontal = NoteZeroSpacing.l)
             .testTag(
-                when (tone) {
+                tag ?: when (tone) {
                     SketchStatusTone.ERROR -> "sketch_save_error"
                     SketchStatusTone.NOTICE -> "sketch_cleared_notice"
                 },
@@ -136,6 +145,94 @@ internal fun SketchStatusLine(
 
 /** Semantic tone of [SketchStatusLine]. */
 internal enum class SketchStatusTone { ERROR, NOTICE }
+
+/**
+ * Non-secret status line for the explicit flattened export (written/failed/locked/cancelled/empty
+ * and the empty-sketch hint). Rendered even when the item index went away mid-export (vault
+ * locked while the SAF picker was open), because a lock must be explained rather than silently
+ * losing the user's destination choice.
+ */
+@Composable
+internal fun SketchExportNotice(@StringRes res: Int) {
+    SketchStatusLine(
+        text = stringResource(res),
+        tone = when (res) {
+            R.string.sketch_export_failed, R.string.sketch_export_locked -> SketchStatusTone.ERROR
+            else -> SketchStatusTone.NOTICE
+        },
+        tag = "sketch_export_notice",
+    )
+}
+
+/**
+ * "Write an UNENCRYPTED copy?" warning shown before the format is chosen.
+ *
+ * The only plaintext egress of the studio: nothing is rendered or written until the user picks
+ * PNG or PDF here, and the editable encrypted vector/preview stay untouched. Cancel (and Back)
+ * write nothing and leave the studio open.
+ */
+@Composable
+internal fun SketchExportDialog(
+    onPng: () -> Unit,
+    onPdf: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("sketch_export_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.sketch_export_warning_title),
+                style = NoteZeroType.Heading,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.sketch_export_warning),
+                style = NoteZeroType.Body,
+                modifier = Modifier.testTag("sketch_export_warning"),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onPng,
+                modifier = Modifier
+                    .heightIn(min = NoteZeroSpacing.minTarget)
+                    .testTag("sketch_export_png"),
+            ) {
+                Text(text = stringResource(R.string.sketch_export_png), style = NoteZeroType.Button)
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(
+                    onClick = onPdf,
+                    modifier = Modifier
+                        .heightIn(min = NoteZeroSpacing.minTarget)
+                        .testTag("sketch_export_pdf"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.sketch_export_pdf),
+                        style = NoteZeroType.Button,
+                    )
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = NoteZeroSpacing.minTarget)
+                        .testTag("sketch_export_cancel"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.sketch_export_cancel),
+                        style = NoteZeroType.Button,
+                    )
+                }
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = NoteZeroShapes.sheet,
+    )
+}
 
 /** Tool selection row: pen, highlighter, eraser, lasso and the shape menu. */
 @Composable

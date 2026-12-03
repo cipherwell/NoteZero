@@ -746,4 +746,18 @@
     <string name="pdf_page_loading">Rendering page…</string>
     <string name="pdf_annotated_export_too_many">Annotated copy supports up to %1$d pages.</string>
 
+    <!-- Sketch export (increment 19): explicit unencrypted PNG/PDF copy -->
+    <string name="sketch_export">Export drawing</string>
+    <string name="cd_sketch_export">Export drawing</string>
+    <string name="sketch_export_warning_title">Write an UNENCRYPTED copy?</string>
+    <string name="sketch_export_warning">This exports a flattened copy of the drawing outside the vault. Anyone with the file can view it. The editable encrypted drawing stays in NoteZero.</string>
+    <string name="sketch_export_png">PNG image</string>
+    <string name="sketch_export_pdf">PDF document</string>
+    <string name="sketch_export_cancel">Cancel</string>
+    <string name="sketch_export_written">Drawing exported.</string>
+    <string name="sketch_export_failed">Could not export the drawing.</string>
+    <string name="sketch_export_locked">Vault locked; the exported copy was discarded.</string>
+    <string name="sketch_export_cancelled">Export cancelled.</string>
+    <string name="sketch_export_empty">Draw something before exporting.</string>
+
 </resources>

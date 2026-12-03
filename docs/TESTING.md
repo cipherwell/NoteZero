@@ -50,6 +50,8 @@ CI runs `assembleDebug`, `testDebugUnitTest`, and `check-offline.sh --gradle` on
 | Instrumented `PdfThumbnailsInstrumentedTest` | 5 | Real `PdfRenderer` thumbnails: count/dimensions/colour, blank page, corrupt/empty, page cap/no-upscale, temp-file cleanup |
 | `PdfPageSessionTest` + `PdfLazyViewerTest` | 8 + 15 | Pure page-size/session binding, lazy page view compose/render/jump/bookmark/annotated-export wiring |
 | Instrumented `PdfPageSessionInstrumentedTest` | 6 | Real open `PdfRenderer` session: arbitrary page, unlinked temp proof, close idempotence, corrupt/empty/out-of-range |
+| `SketchExportNamingTest` + `SketchStudioExportTest` | 8 + 10 | Filename bounds/fallbacks; warning/empty/cancel/write current-document/lock flow with fake renderer+gateway |
+| Instrumented `SketchExportInstrumentedTest` | 5 | Real PNG signature/decode/bounds, real PDF one A4 page via PdfRenderer, empty fail-closed, hostile input, no plaintext cache |
 
 ## Increment-12 areas (drawing studio)
 
@@ -92,7 +94,7 @@ CI runs `assembleDebug`, `testDebugUnitTest`, and `check-offline.sh --gradle` on
 | `ui.code.CodeQuickOpenTest` + `CodeQuickOpenScreenTest` | 7 + 7 | Filtering/ordering, locked/hidden exclusion, dialog open/empty state, opening activates/creates a tab |
 | `ui.code.CodeTemplatesTest` + `NewCodeFileDialogTest` | 5 + 9 | Template name/extension/body swaps, format/template mismatch -> blank body, cancel creates nothing |
 | `ui.code.CodeEditorScreenTest` / `CodeEditorViewModelTest` / `CodeWorkspaceViewModelTest` | 17 / 37 / 26 | Split-preview gating, editor behaviour unchanged, workspace create-body/quick-open state, existing tags |
-| Full suite | **1490 / 0 failures / 120 classes** | No regressions in notes/reader/PDF/workspace/library suites |
+| Full suite | **1508 / 0 failures / 122 classes** | No regressions in notes/reader/PDF/workspace/library suites |
 
 ## Backup-flow tests (Phase-2 SAF gap)
 
@@ -130,16 +132,16 @@ Commands:
   logs, auto-lock triggers on background/timeout; the SAF picker background is deferred
   without cancelling the idle timeout and later background locks still lock.
 
-## Measured baseline (2026-11-15, Phase 4 complete + Phase 5 hardening)
+## Current measured baseline (2026-12-02, increment 19)
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit (JVM + Robolectric) | `./gradlew :app:testDebugUnitTest` | **1490 tests / 0 failures / 0 errors / 0 skipped** (120 classes) |
-
-Unit tests run with a **2 GiB** worker heap (`testOptions.unitTests.all { maxHeapSize = "2g" }`); the old 512 MiB default could GC-thrash long Robolectric/Compose runs until Espresso reported `AppNotIdle` on CI.
-| Instrumented (emulator) | `adb shell am instrument -w com.cipherwell.notezero.test/androidx.test.runner.AndroidJUnitRunner` | **OK (38 tests)** incl. `NotePdfRenderInstrumentedTest`, `VaultFlowE2ETest` (notes + backup settings + code workspace + create sheet + PDF) and a real-`PdfRenderer` instrumented test |
+| Unit (JVM + Robolectric) | `./gradlew :app:testDebugUnitTest` | **1508 tests / 0 failures / 0 errors / 0 skipped** (122 classes) |
+| Instrumented (emulator) | `adb shell am instrument -w com.cipherwell.notezero.test/androidx.test.runner.AndroidJUnitRunner` | **42/43** (one E2E re-auth step blocked by the emulator BiometricPrompt overlay); 5/5 new sketch-export tests green |
 | Offline guarantee | `./scripts/check-offline.sh --gradle` | exit 0 |
 | Release signing | `apksigner verify --print-certs app-release.apk` | NoteZero upload key SHA-256 `FA:CA:DD:67:…:92:78` |
+
+Unit tests run with a **2 GiB** worker heap (`testOptions.unitTests.all { maxHeapSize = "2g" }`); the old 512 MiB default could GC-thrash long Robolectric/Compose runs until Espresso reported `AppNotIdle` on CI.
 
 Per-area counts: crypto 61, data 125, model 65, security 5, code engine 143, ui code 121,
 ui attachments 88, ui notes 91, ui editor 74, other UI 62, backup 33, ui locks 18, ui screens 12,

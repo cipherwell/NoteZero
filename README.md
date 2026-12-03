@@ -10,7 +10,7 @@ NoteZero is the second Cipherwell app, built to the same security bar as
 [VaultZero](https://github.com/cipherwell/Vault-Zero) with an independent package
 (`com.cipherwell.notezero`), independent signing key and independent threat model.
 
-> Status: **Phase 5 — all-in-one workspace (increment 18)** — 2026-11-20.
+> Status: **Phase 5 — all-in-one workspace (increment 19)** — 2026-12-02.
 > Security core, notes MVP, encrypted SAF backup/restore, code editor (workspace
 > search/copy/export/indent), encrypted attachments (images/files/**drawings**),
 > **locked notes/folders**, **Markdown/HTML/PDF note export**, **table editing**,
@@ -26,7 +26,7 @@ NoteZero is the second Cipherwell app, built to the same security bar as
 > extraction, TTS/translations, F-Droid) is in
 > [docs/ROADMAP-ALL-IN-ONE.md](docs/ROADMAP-ALL-IN-ONE.md), grounded in
 > [docs/RESEARCH-ALL-IN-ONE-2026-11-17.md](docs/RESEARCH-ALL-IN-ONE-2026-11-17.md).
-> Builds are green, **1490 unit tests + 38 device tests**, and **signed APK + AAB release
+> Builds are green, **1508 unit tests**, the **5 new sketch-export device tests pass**, and **signed APK + AAB release
 > builds are byte-for-byte reproducible**; an independent security audit previously found
 > no HIGH/CRITICAL issues and its findings are remediated. Device QA on a Pixel 9 Pro XL
 > (Android 17) and the emulator covered import, TOC, search, bookmarks, themes and
@@ -72,8 +72,10 @@ NoteZero is the second Cipherwell app, built to the same security bar as
 | ![Page-tools copy](docs/screenshots/47-pdf-page-tools-copy.png) | ![Pages overview](docs/screenshots/49-pdf-page-overview.png) | ![Page-tools previews](docs/screenshots/51-pdf-page-tools-thumbnails.png) |
 | **Bookmark with thumbnail** | **Full document: page 12 of 12** | **All-pages overview** |
 | ![Bookmark thumbnail](docs/screenshots/50-pdf-bookmark-thumbnail.png) | ![Page 12](docs/screenshots/52-pdf-full-document-page12.png) | ![Pages overview](docs/screenshots/53-pdf-all-pages-overview.png) |
-| **Annotated copy: page 10 (flattened export)** | | |
-| ![Annotated export](docs/screenshots/54-pdf-annotated-export-page10.png) | | |
+| **Annotated copy: page 10 (flattened export)** | **Sketch export warning** | **Exported sketch (PNG)** |
+| ![Annotated export](docs/screenshots/54-pdf-annotated-export-page10.png) | ![Sketch export warning](docs/screenshots/55-sketch-export-warning.png) | ![Sketch PNG](docs/screenshots/56-sketch-export-png.png) |
+| **Exported sketch (PDF, A4)** | | |
+| ![Sketch PDF](docs/screenshots/57-sketch-export-pdf.png) | | |
 
 Screenshots are real emulator captures from the instrumented E2E run (debug build with
 `-PallowScreenshots=true`; normal builds set FLAG_SECURE, which makes `screencap` return a
@@ -265,6 +267,24 @@ Screenshots are real emulator captures from the instrumented E2E run (debug buil
   pages 10–12 and all 12 thumbnails; no PDF session temp file remained in app cache; 1490 unit
   tests / 0 failures (120 classes) and 38 instrumented tests green.
 
+## Drawing-studio export: PNG/PDF (2026-12-02)
+
+- The sketch studio top bar now has an **export** action. It first shows an explicit
+  **UNENCRYPTED copy** warning, then offers **PNG image** or **PDF document** through the system
+  SAF create-document picker.
+- The **current** vector sketch (including unsaved strokes) is flattened in memory at an A4 bound
+  (PNG ≤1600 px long edge; PDF one A4 page); the editable encrypted sketch and its encrypted
+  preview are never modified. The exported bytes are zeroed after the write and no plaintext cache
+  is created.
+- The SAF picker is bracketed so a normal background does not auto-lock the vault mid-export; the
+  export re-checks the vault is unlocked and the item still exists before rendering and again
+  before writing. Cancelled/failed/locked/empty paths show non-secret notices.
+- **Measured QA** (emulator): created a drawing, drew a pen stroke, exported
+  `Drawing 1-sketch.png` (1131×1600 RGBA) and `Drawing 1-sketch.pdf` (1 A4 page, 595×842 pt) via
+  the warning + SAF flow and verified both files; `run-as … ls cache` showed no sketch/plaintext
+  export file. 1508 unit tests / 0 failures (122 classes); the 5 new sketch-export device tests
+  pass.
+
 ## Verified end to end (2026-11-15)
 
 - 913 unit tests / 0 failures (79 classes); 15 instrumented tests on a real emulator.
@@ -400,6 +420,7 @@ Full instructions (including signed release builds and this machine's exact setu
 | [docs/PDF-PAGE-TOOLS.md](docs/PDF-PAGE-TOOLS.md) | PDF page tools: plan/export/copy, bounds, tags, security, limitations |
 | [docs/PDF-THUMBNAILS.md](docs/PDF-THUMBNAILS.md) | In-memory PDF page thumbnails for overview/bookmarks/page tools |
 | [docs/PDF-LAZY-VIEWER.md](docs/PDF-LAZY-VIEWER.md) | Full-document lazy PDF page session, lifecycle, unlinked temp, bounds |
+| [docs/SKETCH-EXPORT.md](docs/SKETCH-EXPORT.md) | Drawing export: warning/egress, shared renderer, bounds, tags |
 | [docs/VERIFICATION-2026-11-15.md](docs/VERIFICATION-2026-11-15.md) | Phase-1 evidence: builds, 290 unit tests, device E2E, signing, FLAG_SECURE |
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | Dependency policy/inventory (offline-safe only) |
 | [docs/RELEASING.md](docs/RELEASING.md) | Release checklist, F-Droid eligibility |

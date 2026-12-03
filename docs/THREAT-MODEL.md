@@ -163,6 +163,20 @@ its PendingIntent is immutable and its receiver is not exported. The only effect
 is the same pending quick-capture request as the launcher shortcut, which is honoured only
 after a successful unlock.
 
+### 3.9.10 Drawing-studio export (increment 19)
+
+The only path that writes sketch content outside the vault is the user-initiated **export** behind
+an explicit "UNENCRYPTED copy" warning: the current `SketchDocument` (including unsaved strokes) is
+flattened in memory to PNG (≤1600 px A4) or a one-page A4 PDF, through the same shared page-paint
+helper as the encrypted preview, and written only to the destination returned by the system SAF
+`CreateDocument` picker. The app writes no plaintext cache/file; the exported byte array is zeroed
+after the write, the encrypted vector and preview attachment are untouched, and the SAF picker is
+bracketed so the resulting background does not auto-lock mid-export. Before rendering and again
+before writing, the studio re-checks `UNLOCKED` and that the item still exists; a lock while the
+picker was open discards the render with a non-secret notice. Empty/failed/cancelled paths write
+nothing; renderers catch OOM/Throwable and always return null rather than leaking exceptions.
+No new permission or dependency.
+
 ### 3.9.9 Full-document lazy PDF viewer (increment 18)
 
 The viewer now keeps one open platform `PdfRenderer` session instead of eagerly rasterising the

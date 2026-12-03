@@ -88,7 +88,7 @@ object SketchRenderer {
         }
         return try {
             val canvas = Canvas(bitmap)
-            paintPage(canvas, document, page)
+            drawPage(canvas, document, page.widthPx, page.heightPx)
             ByteArrayOutputStream(INITIAL_BUFFER_BYTES).use { out ->
                 if (bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) {
                     out.toByteArray()
@@ -104,8 +104,22 @@ object SketchRenderer {
         }
     }
 
-    /** Draws the paper, the template and the whole document in a deterministic paint order. */
-    private fun paintPage(canvas: Canvas, document: SketchDocument, page: PageSize) {
+    /**
+     * Draws the paper, the template and the whole document in a deterministic paint order on any
+     * canvas whose logical size is [widthPx] x [heightPx].
+     *
+     * This is the single page-paint helper shared by the in-memory preview PNG and the explicit
+     * PDF export, so the two flattened representations cannot drift (only the coordinate space
+     * differs: pixels for the preview, PostScript points for the PDF page). It is deliberately
+     * `internal` and free of any Context/file access.
+     */
+    internal fun drawPage(
+        canvas: Canvas,
+        document: SketchDocument,
+        widthPx: Int,
+        heightPx: Int,
+    ) {
+        val page = PageSize(widthPx = widthPx, heightPx = heightPx)
         canvas.drawColor(SketchPalette.paperArgb)
         paintTemplate(canvas, document.template, page)
         val minEdgePx = min(page.widthPx, page.heightPx).toFloat()

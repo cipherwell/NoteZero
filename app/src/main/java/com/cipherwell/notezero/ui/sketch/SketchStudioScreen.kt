@@ -1,5 +1,6 @@
 package com.cipherwell.notezero.ui.sketch
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -52,6 +53,7 @@ import com.cipherwell.notezero.ui.theme.NoteZeroSpacing
 import com.cipherwell.notezero.ui.theme.NoteZeroType
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,6 +69,9 @@ private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 4f
 private const val ZOOM_STEP = 1.5f
 private const val TITLE_MAX_CHARS = 512
+
+/** Which flattened copy the user confirmed in the UNENCRYPTED-copy warning. */
+private enum class SketchExportKind { PNG, PDF }
 
 /**
  * Standalone drawing studio for an encrypted `ItemKind.SKETCH_FILE` item.
@@ -89,6 +94,14 @@ private const val TITLE_MAX_CHARS = 512
  * [MIN_ZOOM]..[MAX_ZOOM], never beyond the page edges at zoom 1). Zoom buttons and "fit page"
  * live on the page edge; all drawing coordinates stay normalised so the vector is
  * resolution-independent.
+ *
+ * Export: the top-bar share action is the studio's only plaintext egress. It always goes through
+ * the "UNENCRYPTED copy" warning first, then one SAF `CreateDocument` picker (PNG or PDF). On the
+ * returned URI the **current** [SketchEditorState.document] (unsaved changes included) is
+ * flattened off the main thread by the injected [SketchExportRenderer], the vault/item are
+ * re-checked, and only then are the bytes written to the user-chosen destination by the injected
+ * [SketchExportGateway]. Cancelled/failed/locked exports show a non-secret notice and write
+ * nothing; the encrypted vector and preview attachment are never touched.
  */
 @Composable
 fun SketchStudioScreen(
@@ -102,6 +115,12 @@ fun SketchStudioScreen(
      * render -> encrypted-import pipeline with a small bitmap instead of a 1600 px page.
      */
     previewMaxDimensionPx: Int = SketchRenderer.MAX_DIMENSION_PX,
+    /** Flattened PNG/PDF encoder for the explicit export; tests inject a fake. */
+    exportRenderer: SketchExportRenderer = remember { AndroidSketchExportRenderer() },
+    /** SAF destination picker + write for the explicit export; tests inject a fake. */
+    exportGateway: SketchExportGateway = rememberSafSketchExportGateway(repository),
+    /** Dispatcher for the export render; the studio otherwise stays on the main thread. */
+    exportDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val items by repository.items.collectAsStateWithLifecycle()
     val status by repository.status.collectAsStateWithLifecycle()
@@ -116,6 +135,8 @@ fun SketchStudioScreen(
     var clearNotice by remember(itemId) { mutableStateOf(false) }
     var clearDialogOpen by remember(itemId) { mutableStateOf(false) }
     var renameOpen by remember(itemId) { mutableStateOf(false) }
+    var exportWarningOpen by remember(itemId) { mutableStateOf(false) }
+    var exportNoticeRes by remember(itemId) { mutableStateOf<Int?>(null) }
     var draftStroke by remember(itemId) { mutableStateOf<List<SketchPoint>>(emptyList()) }
     var draftEraser by remember(itemId) { mutableStateOf<List<SketchPoint>>(emptyList()) }
     var draftLasso by remember(itemId) { mutableStateOf<List<SketchPoint>>(emptyList()) }
@@ -241,6 +262,107 @@ fun SketchStudioScreen(
         }
     }
 
+    /**
+     * True when the pending export may still be written: the vault is UNLOCKED **and** the item
+     * is still in the index. The SAF picker is a separate activity, so a lock (idle timeout or
+     * background) can land while it is open; "locked ⇒ no plaintext output" is re-checked before
+     * rendering and again before writing, exactly like the PDF/attachment export flows.
+     */
+    fun canExportNow(): Boolean =
+        repository.status.value == VaultStatus.UNLOCKED &&
+            repository.items.value.any { it.id == itemId }
+
+    /**
+     * Flattens the **current** document (unsaved edits included) into the confirmed format and
+     * writes it to the user-chosen [uri]. Runs off the main thread; the bytes live only in this
+     * coroutine and are zeroed after the write. Never writes a cache/file of its own and never
+     * throws into the UI.
+     */
+    fun handleExportDestination(kind: SketchExportKind, uri: Uri?) {
+        if (uri == null) {
+            exportNoticeRes = R.string.sketch_export_cancelled
+            return
+        }
+        scope.launch {
+            if (!canExportNow()) {
+                exportNoticeRes = R.string.sketch_export_locked
+                return@launch
+            }
+            // Current editor state, not the last autosaved vector: an unsaved stroke is included.
+            val snapshot = editor.document
+            val bytes = try {
+                withContext(exportDispatcher) {
+                    when (kind) {
+                        SketchExportKind.PNG -> exportRenderer.renderPng(snapshot)
+                        SketchExportKind.PDF -> exportRenderer.renderPdf(snapshot)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                exportNoticeRes = R.string.sketch_export_failed
+                return@launch
+            }
+            if (!canExportNow()) {
+                // The vault locked / item disappeared while the page was being rendered.
+                bytes.fill(0)
+                exportNoticeRes = R.string.sketch_export_locked
+                return@launch
+            }
+            val written = try {
+                exportGateway.write(uri, bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            } finally {
+                // The flattened plaintext page must not linger past the user-chosen write.
+                bytes.fill(0)
+            }
+            exportNoticeRes = if (written) {
+                R.string.sketch_export_written
+            } else {
+                R.string.sketch_export_failed
+            }
+        }
+    }
+
+    /** Warning confirmed: close it and open the matching SAF `CreateDocument` picker. */
+    fun startExport(kind: SketchExportKind) {
+        exportWarningOpen = false
+        exportNoticeRes = null
+        val name = when (kind) {
+            SketchExportKind.PNG -> sketchExportPngName(item?.title.orEmpty())
+            SketchExportKind.PDF -> sketchExportPdfName(item?.title.orEmpty())
+        }
+        val onPicked: (Uri?) -> Unit = { uri -> handleExportDestination(kind, uri) }
+        try {
+            when (kind) {
+                SketchExportKind.PNG -> exportGateway.pickPng(name, onPicked)
+                SketchExportKind.PDF -> exportGateway.pickPdf(name, onPicked)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // No SAF handler / launcher failure: no destination, no file, just a plain notice.
+            exportNoticeRes = R.string.sketch_export_failed
+        }
+    }
+
+    fun onExportRequested() {
+        if (editor.document.isEmpty) {
+            exportWarningOpen = false
+            // Nothing to flatten: leave the picker closed rather than creating an empty file.
+            exportNoticeRes = R.string.sketch_export_empty
+        } else {
+            exportNoticeRes = null
+            exportWarningOpen = true
+        }
+    }
+
     fun beginGesture(point: SketchPoint) {
         when (editor.tool) {
             SketchTool.PEN, SketchTool.HIGHLIGHTER -> draftStroke = listOf(point)
@@ -310,7 +432,14 @@ fun SketchStudioScreen(
         pan = clampPan(pan, pageSize, zoom)
     }
 
-    BackHandler { requestClose() }
+    BackHandler {
+        // Back closes the content-free export warning first; the studio standard close is second.
+        if (exportWarningOpen) {
+            exportWarningOpen = false
+        } else {
+            requestClose()
+        }
+    }
 
     Box(
         modifier = modifier
@@ -319,20 +448,29 @@ fun SketchStudioScreen(
             .testTag("sketch_studio"),
     ) {
         val current = item
-        if (!loaded || current == null) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .testTag("sketch_loading"),
-            )
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!loaded || current == null) {
+                // Never hide a lock/export notice behind the loading state: a vault that locked
+                // while the SAF picker was open must explain why nothing was written.
+                exportNoticeRes?.let { res -> SketchExportNotice(res) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.testTag("sketch_loading"),
+                    )
+                }
+            } else {
                 SketchTopBar(
                     title = current.title.ifBlank {
                         stringResource(R.string.sketch_untitled)
                     },
                     onBack = { requestClose() },
                     onRename = { renameOpen = true },
+                    onExport = ::onExportRequested,
                 )
                 if (saveFailed) {
                     SketchStatusLine(
@@ -346,6 +484,7 @@ fun SketchStudioScreen(
                         tone = SketchStatusTone.NOTICE,
                     )
                 }
+                exportNoticeRes?.let { res -> SketchExportNotice(res) }
                 SketchPageArea(
                     document = document,
                     editor = editor,
@@ -398,6 +537,14 @@ fun SketchStudioScreen(
                     onClear = { clearDialogOpen = true },
                 )
             }
+        }
+
+        if (exportWarningOpen) {
+            SketchExportDialog(
+                onPng = { startExport(SketchExportKind.PNG) },
+                onPdf = { startExport(SketchExportKind.PDF) },
+                onDismiss = { exportWarningOpen = false },
+            )
         }
 
         if (renameOpen && current != null) {

@@ -1154,3 +1154,58 @@ close idempotence, no temp file, corrupt/empty/out-of-range).
 - If a platform filesystem refuses unlink after opening, the session falls back to deleting the
   ephemeral PDF at close (same app-private, no-backup, bounded trade-off).
 - `MAX_VIEW_PAGES = 2000`; above that the viewer shows the ordinary clean error.
+
+---
+
+## 24. Increment 19 — drawing-studio export: PNG/PDF (2026-12-02)
+
+Scope: explicit unencrypted sketch export through SAF. Contract: `docs/CONTRACTS-PHASE18.md`;
+implementation/limits: `docs/SKETCH-EXPORT.md`; policy: DECISIONS #30; threat note:
+THREAT-MODEL §3.9.10.
+
+### 24.1 Implementation
+
+| Check | Result |
+|---|---|
+| Renderer | `SketchExportRenderer` + `AndroidSketchExportRenderer`: PNG via bounded preview renderer (≤1600 px A4); PDF one A4 `PdfDocument` page (595×842 pt); both use the new shared `SketchRenderer.drawPage`; in-memory only, null on empty/failure, bitmaps/document recycled/closed, no logging |
+| SAF gateway | two MIME-specific `CreateDocument` launchers (PNG/PDF), binary-safe truncating write, `beginExternalActivity`/`endExternalActivity` bracket around the picker; injectable fake for tests |
+| Studio UI | top-bar export action (`sketch_export`/`cd_sketch_export`); empty → `sketch_export_empty`; warning dialog (`sketch_export_dialog`/`sketch_export_warning`) with PNG/PDF/cancel; format → SAF name `<title>-sketch.png/.pdf`; on URI render **current** document (unsaved included), re-check `UNLOCKED` + item alive before render and before write, zero bytes after write; notices written/failed/locked/cancelled; Back closes warning first; encrypted vector/preview untouched |
+| Names | `<title base>-sketch.png/.pdf`, path/control chars sanitized, 64-char base bound, blank→drawing |
+| Tests | 8 filename JVM + 10 Robolectric export-flow tests + 5 instrumented real PNG/PDF tests; existing 44 sketch tests green; **1508 unit / 0 failures / 122 classes** |
+
+### 24.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Create/draw | Library → New drawing; drew a pen stroke on the A4 page |
+| Warning | export action showed **“Write an UNENCRYPTED copy?”** with PNG/PDF/cancel and the explicit egress text |
+| PNG export | chose PNG → SAF `Drawing 1-sketch.png`; pulled file is a valid **PNG 1131×1600 RGBA** containing the stroke |
+| PDF export | chose PDF → SAF `Drawing 1-sketch.pdf`; `pdfinfo` **1 page, A4 595×842 pt**; `pdftoppm` renders the stroke |
+| Cache/plaintext | `run-as … ls cache` showed only the vault DB lock file, **no sketch/image/PDF export cache**; the encrypted vector/preview remain the vault’s source of truth |
+| Instrumented | full 43-test device suite: **42 passed**, one E2E test blocked by the emulator’s enrolled BiometricPrompt overlay at a re-auth step (environment/emulator state, unrelated to sketch export); **5/5 new sketch-export instrumented tests pass** |
+| Screenshots | `55-sketch-export-warning`, `56-sketch-export-png`, `57-sketch-export-pdf` |
+
+### 24.3 Security + release verification
+
+| Check | Result |
+|---|---|
+| Offline guard | `./scripts/check-offline.sh --gradle` → `OK: NoteZero is offline by construction.` |
+| Token lint | sketch export code token-clean |
+| Hygiene | no TODO/FIXME/TEMP DEBUG/logging in new sketch export code; no new permissions/dependencies; export bytes zeroed after write; no plaintext cache |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `1d33c1e2479742b7cd2db7daa0f3475add10ef73b1db504c76527469af2e0db1` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `36128cb145f17839a0d2d324486a0fcf31b52052f5f972824112179c598f292a` |
+| Artifacts | `releases/notezero-0.1.0-release.apk` / `.aab` replaced; `releases/SHA256SUMS` updated |
+| Certificate | Cipherwell signing certificate unchanged |
+| Owner phone | not connected during this run (`adb devices` showed only the emulator); release install skipped |
+
+### 24.4 Residual notes
+
+- Export is deliberately **unencrypted and flattened** (PNG/PDF): the editable vector stays in the
+  vault, but the exported file has no encryption. The warning is shown every time.
+- No vector/SVG export; PDF is one A4 page and PNG is the same flattened page at ≤1600 px.
+- An export made while the vault locks during rendering/picker-open is discarded with a non-secret
+  notice and no file is written (tested).
+- `sketch_export_empty` is shown on tapping export with an empty page; no SAF picker opens.
+- Device-QA environment note: the emulator's enrolled fingerprint causes its re-auth E2E to show a
+  system BiometricPrompt overlay; this predates and is unrelated to sketch export (the export tests
+  and all other device tests pass).

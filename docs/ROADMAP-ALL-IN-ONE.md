@@ -70,9 +70,11 @@ Deliver:
   payload v6), the full studio (pen/highlighter/eraser/lasso/shapes, templates, colours/widths,
   undo/redo, clear, zoom/pan, rename, autosave + back-flush), in-memory encrypted preview
   pipeline, Library "New drawing" integration, codec/geometry/editor/renderer/studio/library
-  tests and document QA. **Still queued:** layers, pressure/tilt curves, brush textures,
-  per-element selection/move, sketch export, and a shared stroke surface with note drawings/PDF
-  annotations.
+  tests and document QA.
+- **Shipped in increment 19:** explicit unencrypted PNG/PDF sketch export through SAF (warning
+  first, shared page renderer, lock/session re-checks, no plaintext cache). **Still queued:**
+  layers, pressure/tilt curves, brush textures, per-element selection/move, and a shared stroke
+  surface with note drawings/PDF annotations.
 
 ## Phase 13 — "IDE" file workspace (shipped, increment 13)
 
