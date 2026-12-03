@@ -14,6 +14,7 @@ import com.cipherwell.notezero.model.Item
 import com.cipherwell.notezero.model.ItemKind
 import com.cipherwell.notezero.model.PdfAnnotations
 import com.cipherwell.notezero.model.SketchDocument
+import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.model.ReadingState
 import com.cipherwell.notezero.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -243,7 +244,9 @@ class FakeNoteRepository : NoteRepository {
         _items.value = _items.value.map {
             if (it.id == existing.id) {
                 it.copy(
-                    sketch = sketch?.takeUnless { doc -> doc.isEmpty },
+                    sketch = sketch?.takeUnless { doc ->
+                        doc.isEmpty && doc.template == SketchTemplate.BLANK
+                    },
                     updatedAt = nextClock(),
                 )
             } else {

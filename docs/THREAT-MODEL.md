@@ -172,8 +172,9 @@ the vault is unlocked. The editor loads it once, debounces saves through `saveSk
 leave, and drops the in-memory document on lock/session-clear without writing. No PNG, sidecar
 file, plaintext Room column or cache is created by the ink path; drawing-only notes are content
 (not trashed as empty). The vector bounds are those of `SketchDocument`; pointer samples are
-normalised and bounded; save failures are non-secret. The only plaintext egress remains the
-explicit, warning-first note/PDF/legacy-sketch export flows. Removed PNG drawing canvas/attachment
+normalised and bounded; save failures are non-secret. Paper templates are part of the same encrypted document (a
+template-only page is preserved by `saveSketch`); they add no file/cache/network path. The only
+plaintext egress remains the explicit, warning-first note/PDF/legacy-sketch export flows. Removed PNG drawing canvas/attachment
 and blank-PDF/drawing creation entry points shrink the plaintext and document-creation surface.
 
 ### 3.9.10 Drawing-studio export (increment 19)

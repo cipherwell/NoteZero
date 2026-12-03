@@ -2,6 +2,7 @@ package com.cipherwell.notezero.ui.editor
 
 import com.cipherwell.notezero.R
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -57,6 +59,7 @@ import com.cipherwell.notezero.model.AttachmentRef
 import com.cipherwell.notezero.model.BlockDocument
 import com.cipherwell.notezero.model.ItemKind
 import com.cipherwell.notezero.model.MarkdownBlockCodec
+import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.ui.attachments.AttachmentController
 import com.cipherwell.notezero.ui.attachments.AttachmentStrip
 import com.cipherwell.notezero.ui.attachments.AttachmentViewerScreen
@@ -148,6 +151,7 @@ fun NoteEditorScreen(
     var showTableDialog by rememberSaveable { mutableStateOf(false) }
     var showInkClearDialog by rememberSaveable { mutableStateOf(false) }
     var inkClearedNotice by remember { mutableStateOf(false) }
+    var panMode by rememberSaveable { mutableStateOf(false) }
     val drawing = editorMode == EditorMode.DRAW
 
     // The body field keeps its own TextFieldValue so the table helpers can insert/edit at
@@ -463,7 +467,9 @@ fun NoteEditorScreen(
                     when (editorMode) {
                         EditorMode.DRAW -> {
                             Text(
-                                text = stringResource(R.string.editor_ink_hint),
+                                text = stringResource(
+                                    if (panMode) R.string.editor_ink_pan_hint else R.string.editor_ink_hint,
+                                ),
                                 style = NoteZeroType.Caption,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
@@ -495,8 +501,14 @@ fun NoteEditorScreen(
                             }
                             SketchToolRow(
                                 tool = state.ink.tool,
-                                onToolSelected = viewModel::selectInkTool,
-                                onShapeSelected = viewModel::selectInkShapeKind,
+                                onToolSelected = { tool ->
+                                    panMode = false
+                                    viewModel.selectInkTool(tool)
+                                },
+                                onShapeSelected = { kind ->
+                                    panMode = false
+                                    viewModel.selectInkShapeKind(kind)
+                                },
                             )
                             SketchInkRow(
                                 ink = state.ink.ink,
@@ -504,6 +516,46 @@ fun NoteEditorScreen(
                                 onInk = viewModel::selectInkColor,
                                 onWidth = viewModel::selectInkWidth,
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = NoteZeroSpacing.m),
+                                horizontalArrangement = Arrangement.spacedBy(NoteZeroSpacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.editor_ink_template_label),
+                                    style = NoteZeroType.Caption,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                SketchTemplate.entries.forEach { template ->
+                                    FilterChip(
+                                        selected = state.ink.document.template == template,
+                                        onClick = {
+                                            inkClearedNotice = false
+                                            viewModel.selectInkTemplate(template)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = noteTemplateLabel(template),
+                                                style = NoteZeroType.Caption,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = NoteZeroSpacing.minTarget)
+                                            .testTag(noteTemplateTag(template)),
+                                    )
+                                }
+                                FilterChip(
+                                    selected = panMode,
+                                    onClick = { panMode = !panMode },
+                                    label = { Text(stringResource(R.string.editor_ink_pan), style = NoteZeroType.Caption) },
+                                    modifier = Modifier
+                                        .heightIn(min = NoteZeroSpacing.minTarget)
+                                        .testTag("editor_ink_pan"),
+                                )
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -550,6 +602,12 @@ fun NoteEditorScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .testTag("editor_preview"),
+                                pageBackground = {
+                                    NotePaperBackground(
+                                        template = state.ink.document.template,
+                                        modifier = Modifier.matchParentSize(),
+                                    )
+                                },
                                 inkOverlay = {
                                     NoteInkOverlay(
                                         document = state.ink.document,
@@ -557,7 +615,7 @@ fun NoteEditorScreen(
                                         shapeKind = state.ink.shapeKind,
                                         ink = state.ink.ink,
                                         width = state.ink.width,
-                                        interactive = true,
+                                        interactive = !panMode,
                                         onStroke = { points ->
                                             inkClearedNotice = false
                                             viewModel.addInkStroke(points)
@@ -585,6 +643,8 @@ fun NoteEditorScreen(
                                 runCatching { MarkdownBlockCodec.parse(state.body) }
                                     .getOrDefault(BlockDocument(emptyList()))
                             }
+                            val hasPaper = !state.ink.document.isEmpty ||
+                                state.ink.document.template != SketchTemplate.BLANK
                             MarkdownPreview(
                                 document = document,
                                 onToggleCheckItem = viewModel::toggleChecklistItem,
@@ -592,6 +652,16 @@ fun NoteEditorScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .testTag("editor_preview"),
+                                pageBackground = if (hasPaper) {
+                                    {
+                                        NotePaperBackground(
+                                            template = state.ink.document.template,
+                                            modifier = Modifier.matchParentSize(),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 inkOverlay = if (state.ink.document.isEmpty) {
                                     null
                                 } else {
@@ -777,6 +847,21 @@ private fun saveStateLabel(state: EditorViewModel.EditorState): String = when {
  * attachment-only or ink-only note with no title/body must be kept (device QA: content-only
  * notes were silently trashed on back).
  */
+@Composable
+private fun noteTemplateLabel(template: SketchTemplate): String = when (template) {
+    SketchTemplate.BLANK -> stringResource(R.string.sketch_template_blank)
+    SketchTemplate.RULED -> stringResource(R.string.sketch_template_ruled)
+    SketchTemplate.GRID -> stringResource(R.string.sketch_template_grid)
+    SketchTemplate.DOTTED -> stringResource(R.string.sketch_template_dotted)
+}
+
+private fun noteTemplateTag(template: SketchTemplate): String = when (template) {
+    SketchTemplate.BLANK -> "editor_ink_template_blank"
+    SketchTemplate.RULED -> "editor_ink_template_ruled"
+    SketchTemplate.GRID -> "editor_ink_template_grid"
+    SketchTemplate.DOTTED -> "editor_ink_template_dotted"
+}
+
 internal fun shouldTrashOnLeave(
     title: String,
     body: String,

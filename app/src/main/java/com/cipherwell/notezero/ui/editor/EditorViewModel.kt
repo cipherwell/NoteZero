@@ -9,6 +9,7 @@ import com.cipherwell.notezero.model.ItemKind
 import com.cipherwell.notezero.model.SketchDocument
 import com.cipherwell.notezero.model.SketchInk
 import com.cipherwell.notezero.model.SketchPoint
+import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.model.SketchShapeKind
 import com.cipherwell.notezero.model.SketchWidth
 import com.cipherwell.notezero.ui.sketch.SketchEditorState
@@ -309,6 +310,9 @@ class EditorViewModel(
 
     fun selectInkWidth(width: SketchWidth) = updateInk { it.withWidth(width) }
 
+    /** Paper template is part of the encrypted ink document; undoable like other page edits. */
+    fun selectInkTemplate(template: SketchTemplate) = updateInk { it.setTemplate(template) }
+
     /** Commits one freehand pen/highlighter stroke; a single tap becomes a dot. */
     fun addInkStroke(points: List<SketchPoint>) = updateInk { it.addStroke(points) }
 
@@ -435,9 +439,11 @@ class EditorViewModel(
         _state.value = _state.value.copy(inkSaveStatus = SaveStatus.SAVING)
         return@withLock try {
             val document = current.ink.document
+            // A template-only page still carries content (the selected paper), so it must not
+            // be cleared just because there are no strokes yet.
             val saved = repository.saveSketch(
                 itemId,
-                document.takeUnless { it.isEmpty },
+                document.takeUnless { it.isEmpty && it.template == SketchTemplate.BLANK },
             )
             if (!saved) {
                 _state.value = _state.value.copy(

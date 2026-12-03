@@ -68,6 +68,7 @@ fun MarkdownPreview(
     document: BlockDocument,
     onToggleCheckItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    pageBackground: (@Composable BoxScope.() -> Unit)? = null,
     inkOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val blocksWithChecklistStart = remember(document) {
@@ -93,6 +94,9 @@ fun MarkdownPreview(
                     // overlay the preview keeps its previous wrap-content height.
                     .heightIn(min = if (inkOverlay != null) NOTE_INK_MIN_PAGE_HEIGHT else 0.dp),
             ) {
+                // Paper/template layer sits behind the typed content; the ink overlay is added
+                // after the content so ink still draws on top of both.
+                pageBackground?.invoke(this)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

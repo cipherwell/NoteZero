@@ -1264,3 +1264,56 @@ layer directly over notes. Contract: `docs/CONTRACTS-PHASE19.md`; product study/
   readable/annotatable/exportable. PDF import/read/annotation is unchanged.
 - No new network/cloud/AI capability; Notability's cloud/account/AI features are intentionally
   out of scope (see NOTABILITY-PIVOT).
+
+---
+
+## 26. Increment 21 — note paper templates + Pan mode (2026-12-03)
+
+Scope: give the note ink page a real paper surface and make long notes navigable in Draw.
+Contract: `docs/CONTRACTS-PHASE19.md` (Goal B continuation); decision: DECISIONS #32; threat:
+THREAT-MODEL §3.9.11.
+
+### 26.1 Implementation
+
+| Check | Result |
+|---|---|
+| Templates | Blank/Ruled/Grid/Dotted paper rendered as a **themed background behind** typed Markdown and ink (`NotePaperBackground`, `editor_ink_paper` tag); guides use `onSurfaceVariant` alpha so light/dark both stay legible. Template is `SketchDocument.template` inside the encrypted `Item.sketch`; no new payload/file |
+| Template persistence | repo-owned `saveSketch` preserves a template-only page (`isEmpty && template == BLANK` clears; non-blank template persists). Real-repository and fake tests cover round trip + reset |
+| Template UI | Draw toolbar row: Paper label + `editor_ink_template_blank|ruled|grid|dotted` chips, current template selected; undoable via the existing ink history |
+| Pan mode | `editor_ink_pan` chip; when selected the ink layer is non-interactive so the existing note scroll handles one-finger scrolls; hint `editor_ink_pan_hint`; choosing a drawing tool leaves Pan |
+| Tests | 2 VM template tests, 1 Robolectric template/pan test, 1 real-repository template-only test; full **1534 unit / 0 failures / 123 classes**; **43/43 instrumented tests OK** |
+
+### 26.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Fresh vault → note | created `Paper_QA` with typed Markdown (`Template_test` / `Grid_page`) |
+| Template | Draw toolbar showed Paper Blank/Ruled/Grid/Dotted + Pan; selected **Grid** → grid visible **behind** text and stroke (`61-note-paper-grid`) |
+| Ink | pen stroke drawn over text/grid; Undo enabled |
+| Pan | selected **Pan** → hint “Pan mode: drag to scroll without drawing.”; vertical drag scrolled the page without adding ink (`62-note-pan-mode`) |
+| Persistence | left the editor (Draw→Preview→Notes), reopened the note, entered Draw: **Grid, text and ink restored** from encrypted storage; Attachments empty |
+| Cache | no plaintext paper/ink/cache/attachment file |
+| Instrumented | full device suite **OK (43 tests)** including the E2E note-ink flow |
+
+### 26.3 Security + release verification
+
+| Check | Result |
+|---|---|
+| Offline guard | `./scripts/check-offline.sh --gradle` → OK |
+| Token lint | clean on the touched editor code |
+| Hygiene | no new permissions/deps; only `USE_BIOMETRIC`; template/pan add no plaintext path; no logging/TODO |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `339d800b1bb33d9223d4c3abb93340e1e9ab59572374a173b81f095ead0b6dc8` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `e3f4d04010ae28bffe089b837577a33ab6d4c5248b02f4c48c48eddeeff91130` |
+| Artifacts | `releases/notezero-0.1.0-release.apk/.aab` replaced; `SHA256SUMS` updated |
+| Certificate | unchanged (`FA:CA:DD:67:…:92:78`) |
+| Phone | `adb devices` showed the Pixel as **unauthorized** during this run, so release install was skipped; emulator QA above is the device evidence |
+
+### 26.4 Residual / next
+
+- Templates are stable pages visually, but ink is still normalised to the rendered content box:
+  typed text **reflow** can move ink. Fixed page geometry/pagination is the next structural step.
+- **Pan mode is a toggle, not two-finger pan/zoom**; pinch zoom and scroll-while-still-drawing are
+  queued.
+- Note export/print still does not include the ink/template layer.
+- Themed guides avoid the white-paper/dark-theme readability problem; the legacy standalone
+  studio remains white for portable PNG export.

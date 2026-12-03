@@ -54,6 +54,9 @@ Sources (studied 2026-12-02):
 ### Planned next phases (note-first)
 1. **Page canvas** — page templates (rule/grid/dot/custom), fixed page geometry, zoom/pan and
    two-finger scroll while drawing, so ink stays where it was written when text reflows.
+   *Increment 21:* themed Blank/Ruled/Grid/Dotted templates ship behind note text/ink; template
+   choice is encrypted content and persists; Pan mode scrolls without drawing. Remaining: fixed
+   page geometry/no-reflow anchoring, zoom, two-finger scroll.
 2. **Toolbox depth** — lasso selection/move/recolour, straight-line/ruler/shape previews, pressure
    curves, per-note ink defaults, note covers/templates.
 3. **Media and audio** — encrypted image/scan insertion, audio recording + playback pinned to

@@ -20,6 +20,7 @@ import com.cipherwell.notezero.model.ItemKind
 import com.cipherwell.notezero.model.PdfAnnotations
 import com.cipherwell.notezero.model.ReadingState
 import com.cipherwell.notezero.model.SketchDocument
+import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.model.ItemQueries
 import com.cipherwell.notezero.model.ThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
@@ -864,7 +865,10 @@ class EncryptedNoteRepository(
                 mutex.withLock {
                     val key = vmk ?: return@withLock false
                     val item = itemsById[itemId] ?: return@withLock false
-                    val stored = sketch?.takeUnless { it.isEmpty }
+                    // Preserve a template-only sketch/note page: the chosen paper is content.
+                    val stored = sketch?.takeUnless {
+                        it.isEmpty && it.template == SketchTemplate.BLANK
+                    }
                     if (item.sketch == stored) return@withLock true
                     saveItemLocked(item.copy(sketch = stored), key, preserveSketch = false)
                     afterItemMutationLocked()

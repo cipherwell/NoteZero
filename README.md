@@ -6,7 +6,7 @@
 underneath.** No account. No cloud. No network permission. Your notes never leave the device
 except through your own encrypted backup or an explicit unencrypted export you confirm.
 
-> Status: **note-first pivot (increment 20)** — 2026-12-02.
+> Status: **note-first pivot (increment 21)** — 2026-12-03.
 > NoteZero is now built around **one note canvas**, inspired by Notability's interaction model
 > but fully local and encrypted: typed Markdown notes now carry an **encrypted vector ink layer
 > drawn directly over the note** — pen, highlighter, eraser, lasso and shapes — with undo/redo,
@@ -16,7 +16,7 @@ except through your own encrypted backup or an explicit unencrypted export you c
 > creation were removed. Imported PDFs/EPUBs and existing legacy drawings remain readable,
 > annotatable and exportable.
 >
-> Builds are green: **1531 unit tests / 0 failures / 123 classes** and **43/43 instrumented
+> Builds are green: **1534 unit tests / 0 failures / 123 classes** and **43/43 instrumented
 > tests** (including the new note-ink E2E flow); signed **APK + AAB releases are byte-for-byte
 > reproducible**. Product research, deliberate differences and the next note-first phases are in
 > [docs/NOTABILITY-PIVOT.md](docs/NOTABILITY-PIVOT.md); contracts in
@@ -26,7 +26,8 @@ except through your own encrypted backup or an explicit unencrypted export you c
 ## The note canvas
 
 ![Note with pen and highlighter ink](docs/screenshots/58-note-ink-preview.png)
-![Draw mode with the encrypted ink toolbox](docs/screenshots/59-note-ink-draw-mode.png)
+![Grid paper with typed text and ink](docs/screenshots/61-note-paper-grid.png)
+![Pan mode scrolls the note without drawing](docs/screenshots/62-note-pan-mode.png)
 ![Create menu now only offers Note and Code](docs/screenshots/60-create-sheet-note-code.png)
 
 - **Typed note first**: the existing Markdown editor/preview remains the base layer.
@@ -40,10 +41,12 @@ except through your own encrypted backup or an explicit unencrypted export you c
 - **No PNG overlay**: the attachment add-menu drawing entry and the standalone new-drawing
   creation path are gone; the note's Attachments remains empty when you draw. Existing legacy
   drawing attachments/sketches still open.
-- **Measured device QA**: created a note, typed Markdown, entered Draw, drew a pen stroke and a
-  highlighter mark, saw both in Preview over the text, left and reopened the note — ink restored
-  from encrypted storage; Attachments stayed **No attachments**; app cache/attachments showed no
-  plaintext ink file.
+- **Paper templates**: Blank/Ruled/Grid/Dotted render behind the typed content and ink; the
+  choice is part of the encrypted ink document and survives leave/reopen. **Pan** toggles a
+  non-drawing mode so long notes can be scrolled without adding ink.
+- **Measured device QA**: created a note, selected Grid, typed Markdown, drew a pen stroke over
+  the text, switched to Pan and scrolled, left and reopened — grid, ink and text all restored;
+  Attachments stayed **No attachments**; no plaintext ink/cache file.
 
 ## What else is in the vault
 

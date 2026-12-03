@@ -768,4 +768,9 @@
     <string name="editor_ink_cleared">Ink cleared. Undo to restore.</string>
     <string name="editor_ink_save_failed">Could not save ink.</string>
 
+    <!-- Note paper templates and pan mode (increment 21) -->
+    <string name="editor_ink_pan">Pan</string>
+    <string name="editor_ink_pan_hint">Pan mode: drag to scroll without drawing.</string>
+    <string name="editor_ink_template_label">Paper</string>
+
 </resources>

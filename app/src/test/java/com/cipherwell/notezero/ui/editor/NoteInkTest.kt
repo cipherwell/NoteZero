@@ -10,6 +10,7 @@ import com.cipherwell.notezero.model.SketchPoint
 import com.cipherwell.notezero.model.SketchShape
 import com.cipherwell.notezero.model.SketchShapeKind
 import com.cipherwell.notezero.model.SketchStroke
+import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.model.SketchWidth
 import com.cipherwell.notezero.ui.notes.FakeNoteRepository
 import com.cipherwell.notezero.ui.sketch.SketchEditorState
@@ -258,6 +259,34 @@ class NoteInkTest {
         assertEquals(2, saved.strokes.size)
         assertEquals(SketchWidth.BOLD, saved.strokes[0].width)
         assertEquals(SketchWidth.MEDIUM, saved.strokes[1].width)
+    }
+
+    @Test
+    fun `paper template is content and persists even without strokes`() = runTest(dispatcher) {
+        seed()
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkTemplate(SketchTemplate.RULED)
+        assertEquals(SketchTemplate.RULED, viewModel.state.value.ink.document.template)
+        assertTrue("template change must dirty the page", viewModel.state.value.inkDirty)
+        assertTrue(viewModel.saveInkOnLeave())
+
+        val saved = repository.itemById("n1")!!.sketch
+        assertEquals(SketchTemplate.RULED, saved?.template)
+        assertTrue(saved?.strokes?.isEmpty() == true)
+    }
+
+    @Test
+    fun `template reset to blank clears a template only page`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(template = SketchTemplate.GRID))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+        assertEquals(SketchTemplate.GRID, viewModel.state.value.ink.document.template)
+
+        viewModel.selectInkTemplate(SketchTemplate.BLANK)
+        assertTrue(viewModel.saveInkOnLeave())
+        assertNull(repository.itemById("n1")!!.sketch)
     }
 
     @Test

@@ -274,6 +274,34 @@ class NoteInkEditorTest {
     }
 
     @Test
+    fun `draw mode offers paper templates and a pan mode`() {
+        openEditor()
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("editor_ink_paper").assertExists()
+        composeRule.onNodeWithTag("editor_ink_template_blank").assertExists()
+        composeRule.onNodeWithTag("editor_ink_template_ruled").assertExists()
+        composeRule.onNodeWithTag("editor_ink_template_grid").assertExists()
+        composeRule.onNodeWithTag("editor_ink_template_dotted").assertExists()
+        composeRule.onNodeWithTag("editor_ink_pan").assertExists()
+
+        composeRule.onNodeWithTag("editor_ink_template_ruled").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor_ink_pan").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Pan mode: drag to scroll without drawing.").assertExists()
+
+        leaveEditor()
+        val stored = storedSketch()
+        assertEquals(
+            "a template-only page must persist",
+            com.cipherwell.notezero.model.SketchTemplate.RULED,
+            stored?.template,
+        )
+        assertTrue(stored!!.strokes.isEmpty())
+    }
+
+    @Test
     fun `back exits draw mode before closing the editor`() {
         openEditor()
         enterDrawMode()

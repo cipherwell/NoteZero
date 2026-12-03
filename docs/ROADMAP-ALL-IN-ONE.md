@@ -11,9 +11,11 @@ Pivot increments:
 - **Increment 20 (shipped):** create menu is Note + Code only (no blank PDF / drawing creation);
   notes gain an encrypted vector **Draw mode** (pen/highlighter/eraser/lasso/shapes, colour/width,
   undo/redo, clear) stored in `Item.sketch`, no PNG overlay; legacy PDFs/drawings remain readable.
-- **Next:** page templates/geometry + two-finger pan/zoom while drawing; lasso select/move/recolour;
-  note export/print including ink; audio recording encrypted to notes; imported PDFs as note pages;
-  offline handwriting search/OCR; accessibility.
+- **Increment 21 (shipped):** themed paper templates (Blank/Ruled/Grid/Dotted) behind note text
+  and ink; template-only pages persist; Pan mode scrolls without drawing.
+- **Next:** two-finger pan/zoom while drawing; page geometry that keeps ink fixed when typed content
+  reflows; lasso select/move/recolour; note export/print including ink; audio recording encrypted
+  to notes; imported PDFs as note pages; offline handwriting search/OCR; accessibility.
 
 Guiding rules:
 - **Notes first.** The app opens on the Notes list; the workspace surfaces (Library, readers,

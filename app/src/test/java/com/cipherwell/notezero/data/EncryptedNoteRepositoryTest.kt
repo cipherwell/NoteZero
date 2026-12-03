@@ -732,6 +732,13 @@ class EncryptedNoteRepositoryTest {
         // Clearing with an empty document removes the stored layer.
         assertTrue(repo.saveSketch(item.id, SketchDocument()))
         assertNull(repo.items.value.first { it.id == item.id }.sketch)
+
+        // A template-only page is content and persists; resetting to blank clears it.
+        val ruledPage = SketchDocument(template = SketchTemplate.RULED)
+        assertTrue(repo.saveSketch(item.id, ruledPage))
+        assertEquals(ruledPage, repo.items.value.first { it.id == item.id }.sketch)
+        assertTrue(repo.saveSketch(item.id, SketchDocument()))
+        assertNull(repo.items.value.first { it.id == item.id }.sketch)
     }
 
     @Test

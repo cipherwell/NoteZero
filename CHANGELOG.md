@@ -3,6 +3,28 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — note paper templates + Pan mode (2026-12-03, increment 21)
+
+### Added
+- **Paper templates on notes**: Blank / Ruled / Grid / Dotted, rendered as a themed page
+  background **behind** typed text and ink (not an opaque overlay). The template lives in the
+  encrypted `Item.sketch` document; template-only pages persist to the vault (repository
+  `saveSketch` now preserves a non-blank template even with no strokes) and survive leave/reopen.
+- **Pan mode** in Draw: a toggle that stops ink input and lets one-finger drag scroll the note,
+  with a hint; choosing a drawing tool leaves Pan automatically. Templates/Pan are local UI state
+  except the template, which is content.
+- Tests: VM template persistence/reset, real-repository template-only save, Robolectric template
+  chips/paper/pan hint. Full **1534 unit / 0 failures / 123 classes**; **43/43 instrumented
+  tests** still green.
+- Docs: README, ROADMAP, TESTING, STRINGS, DECISIONS #32, THREAT §3.9.11, VERIFICATION §26;
+  screenshots 61–62.
+
+### Verified (measured)
+- Emulator QA: Grid template visible behind typed text and a pen stroke; Pan scrolled the note
+  without drawing; leave/reopen restored grid + ink; Attachments empty; no plaintext cache.
+- Reproducible APK `339d800b…`, AAB `e3f4d040…`; certificate unchanged; release artifacts refreshed.
+  Phone was unauthorized at install time; emulator QA is the device evidence.
+
 ## [Unreleased] — note-first pivot: encrypted ink over notes (2026-12-02, increment 20)
 
 ### Changed / removed
