@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -117,6 +118,12 @@ import kotlin.math.roundToInt
  *
  * All decrypted content stays in [EditorViewModel] memory; this composable never logs it.
  *
+ * Export egress is explicit and warns every time: the overflow menu offers the current
+ * **page** export (flattened PNG/PDF/print of the visible viewport) and the **whole note** export
+ * (the note is scrolled top-to-bottom, its viewport tiles are stitched in memory, then written as
+ * one long PNG or a multi-page A4 PDF, or printed). Both are in-memory only, bracketed SAF/print
+ * activities, lock-rechecked before capture and before write, and recycle/zero every bitmap/byte.
+ *
  * Locked-content gate (decision #15): if the note is locked and this session has not
  * re-authenticated for it, the editor renders [LockedNoteGate] **before** creating the
  * [EditorViewModel] — the note's title/body are never loaded into editor state while it is
@@ -143,6 +150,18 @@ fun NoteEditorScreen(
     pageEncoder: NotePageEncoder = remember { AndroidNotePageEncoder() },
     /** System print dialog seam for the page export; tests inject a fake. */
     pagePrintGateway: NotePagePrintGateway = rememberSystemNotePagePrintGateway(repository),
+    /** Whole-note stitched bitmap encoder (multi-page PDF); tests inject a fake. */
+    wholeNoteEncoder: NotePageFullEncoder = remember { AndroidNotePageFullEncoder() },
+    /** Max long edge of the stitched whole-note bitmap; exposed so tests can force the cap. */
+    wholePageMaxLongEdgePx: Int = NOTE_WHOLE_MAX_LONG_EDGE_PX,
+    /** Max pixel budget of the stitched whole-note bitmap; exposed for the same reason. */
+    wholePageMaxPixels: Long = NOTE_WHOLE_MAX_PIXELS,
+    /**
+     * Suspends until the next Compose frame between whole-note capture steps, so a mode/zoom/
+     * scroll change is laid out before the next tile. Production uses the frame clock; tests pass
+     * a no-op so the stitched flow is deterministic without a real display.
+     */
+    wholeNoteAwaitFrame: suspend () -> Unit = { withFrameNanos { } },
     /** Dispatcher for the page encode; capture itself must paint the view on the main thread. */
     exportDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
@@ -217,6 +236,12 @@ fun NoteEditorScreen(
     // True while the captured bitmap is being flattened off the main thread: a lock must not
     // recycle it mid-encode (the encode finishes microseconds later and discards it itself).
     var exportEncoding by remember(itemId) { mutableStateOf(false) }
+    // Whole-note (scroll-stitched) export state. The stitched bytes held between the SAF picker
+    // launch and its result are the only plaintext copy; tests inject the capture/encoder fakes.
+    var wholeNoteWarningOpen by remember(itemId) { mutableStateOf(false) }
+    var wholeNoteNotice by remember(itemId) { mutableStateOf<WholeNoteExportOutcome?>(null) }
+    var pendingWholeNote by remember(itemId) { mutableStateOf<PendingWholeNoteExport?>(null) }
+    var wholeNoteBusy by remember(itemId) { mutableStateOf(false) }
     val vaultStatus by repository.status.collectAsStateWithLifecycle()
 
     /**
@@ -420,13 +445,281 @@ fun NoteEditorScreen(
         }
     }
 
+    /** Releases whole-note pending bytes (the only plaintext copy) and forgets the pending export. */
+    fun discardWholeNotePending(pending: PendingWholeNoteExport) {
+        pending.discard()
+        if (pendingWholeNote === pending) pendingWholeNote = null
+    }
+
+    /** SAF picker returned for a whole-note export: re-check the session, then write once. */
+    fun handleWholeNoteDestination(pending: PendingWholeNoteExport, uri: Uri?) {
+        if (pendingWholeNote !== pending) {
+            // Locked or disposed while the picker was open: the bytes were already zeroed.
+            return
+        }
+        if (uri == null) {
+            discardWholeNotePending(pending)
+            wholeNoteNotice = WholeNoteExportOutcome.CANCELLED
+            return
+        }
+        scope.launch {
+            if (!canExportPageNow()) {
+                discardWholeNotePending(pending)
+                wholeNoteNotice = WholeNoteExportOutcome.LOCKED
+                return@launch
+            }
+            val bytes = pending.bytes
+            val written = try {
+                pageExportGateway.write(uri, bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            } finally {
+                // The flattened whole note must not linger past the user-chosen write.
+                bytes.fill(0)
+            }
+            discardWholeNotePending(pending)
+            wholeNoteNotice = if (written) {
+                WholeNoteExportOutcome.WRITTEN
+            } else {
+                WholeNoteExportOutcome.FAILED
+            }
+        }
+    }
+
+    /** Captures one viewport-sized tile of the note page; null on failure (caller fails closed). */
+    fun captureWholeNoteTile(): Bitmap? {
+        val bitmap = try {
+            pageCapture.capture(rootView, Rect(pageCrop))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+        return if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            bitmap?.let { runCatching { it.recycle() } }
+            null
+        } else {
+            bitmap
+        }
+    }
+
+    /**
+     * Whole-note export/print: scrolls the rendered note from top to bottom, captures one viewport
+     * tile per step, stitches them with an overlap into one long bitmap, then writes PNG / draws a
+     * multi-page A4 PDF (SAF) or opens the system print dialog with that PDF. Edit mode switches to
+     * Preview first; the saved scroll/zoom/pan (and mode) are restored in `finally`.
+     *
+     * Security: one tile loop in memory only, re-checked session before capture and before write,
+     * tiles/stitched bitmap recycled on every path, pending bytes zeroed on cancel/lock/failure.
+     */
+    fun startWholeNoteExport(format: WholeNoteExportFormat) {
+        wholeNoteWarningOpen = false
+        wholeNoteNotice = null
+        if (!canExportPageNow()) {
+            wholeNoteNotice = WholeNoteExportOutcome.LOCKED
+            return
+        }
+        if (wholeNoteBusy || pendingWholeNote != null) {
+            // One whole-note export at a time: fail closed instead of mixing captures.
+            wholeNoteNotice = WholeNoteExportOutcome.FAILED
+            return
+        }
+        wholeNoteBusy = true
+        scope.launch {
+            val savedMode = editorMode
+            val savedScroll = noteScrollState.value
+            val savedZoom = zoom
+            val savedPan = pan
+            val tiles = ArrayList<NoteTile>()
+            var stitched: Bitmap? = null
+            try {
+                // Edit has no rendered page: switch to the Preview layout and let it lay out.
+                if (editorMode == EditorMode.EDIT) {
+                    editorMode = EditorMode.PREVIEW
+                    wholeNoteAwaitFrame()
+                }
+                // Stable page geometry for the capture: full width, no zoom/pan, at the top.
+                zoom = 1f
+                pan = Offset.Zero
+                noteScrollState.scrollTo(0)
+                wholeNoteAwaitFrame()
+
+                if (!canExportPageNow()) {
+                    wholeNoteNotice = WholeNoteExportOutcome.LOCKED
+                    return@launch
+                }
+                val viewportWidth = pageCrop.width()
+                val viewportHeight = pageCrop.height()
+                if (viewportWidth <= 0 || viewportHeight <= 0) {
+                    wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                    return@launch
+                }
+                // The scrollable page box is the viewport plus the remaining scroll range.
+                val contentHeight = viewportHeight + noteScrollState.maxValue
+                if (contentHeight <= 0) {
+                    wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                    return@launch
+                }
+                // Bound before capturing a single pixel: nothing is written for an oversized note.
+                if (contentHeight > wholePageMaxLongEdgePx ||
+                    viewportWidth > wholePageMaxLongEdgePx ||
+                    viewportWidth.toLong() * contentHeight.toLong() > wholePageMaxPixels
+                ) {
+                    wholeNoteNotice = WholeNoteExportOutcome.TOO_LARGE
+                    return@launch
+                }
+
+                val overlap = (viewportHeight * NOTE_WHOLE_OVERLAP_FRACTION).roundToInt()
+                    .coerceIn(NOTE_WHOLE_MIN_OVERLAP_PX, NOTE_WHOLE_MAX_OVERLAP_PX)
+                    .coerceAtMost(viewportHeight - 1)
+                    .coerceAtLeast(0)
+                val step = (viewportHeight - overlap).coerceAtLeast(1)
+                var captured = 0
+                while (true) {
+                    if (!canExportPageNow()) {
+                        wholeNoteNotice = WholeNoteExportOutcome.LOCKED
+                        return@launch
+                    }
+                    val tile = captureWholeNoteTile()
+                    if (tile == null) {
+                        wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                        return@launch
+                    }
+                    tiles += NoteTile(tile, noteScrollState.value)
+                    captured += 1
+                    if (noteScrollState.value >= noteScrollState.maxValue ||
+                        noteScrollState.value + viewportHeight >= contentHeight
+                    ) {
+                        break
+                    }
+                    if (captured >= MAX_WHOLE_NOTE_TILES) {
+                        wholeNoteNotice = WholeNoteExportOutcome.TOO_LARGE
+                        return@launch
+                    }
+                    noteScrollState.scrollTo(
+                        (noteScrollState.value + step).coerceAtMost(noteScrollState.maxValue),
+                    )
+                    wholeNoteAwaitFrame()
+                }
+
+                stitched = try {
+                    // Stitching copies pixels in memory; keep it off the main thread.
+                    withContext(exportDispatcher) {
+                        stitchNoteTiles(
+                            tiles = tiles,
+                            contentHeightPx = contentHeight,
+                            widthPx = viewportWidth,
+                            overlapPx = overlap,
+                            maxLongEdgePx = wholePageMaxLongEdgePx,
+                            maxPixels = wholePageMaxPixels,
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                }
+                val longBitmap = stitched
+                if (longBitmap == null) {
+                    wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                    return@launch
+                }
+
+                val bytes = try {
+                    withContext(exportDispatcher) {
+                        when (format) {
+                            WholeNoteExportFormat.PNG -> wholeNoteEncoder.encodePng(longBitmap)
+                            WholeNoteExportFormat.PDF,
+                            WholeNoteExportFormat.PRINT,
+                            -> wholeNoteEncoder.encodePdf(longBitmap)
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    // The long raster has served its purpose; release it before any egress.
+                    runCatching { longBitmap.recycle() }
+                    if (stitched === longBitmap) stitched = null
+                }
+                if (bytes == null || bytes.isEmpty()) {
+                    wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                    return@launch
+                }
+                if (!canExportPageNow()) {
+                    bytes.fill(0)
+                    wholeNoteNotice = WholeNoteExportOutcome.LOCKED
+                    return@launch
+                }
+
+                when (format) {
+                    WholeNoteExportFormat.PNG, WholeNoteExportFormat.PDF -> {
+                        val pending = PendingWholeNoteExport(format, bytes)
+                        pendingWholeNote = pending
+                        val extension = if (format == WholeNoteExportFormat.PNG) "png" else "pdf"
+                        val name = noteWholeExportName(viewModel.state.value.title, extension)
+                        val onPicked: (Uri?) -> Unit = { uri ->
+                            handleWholeNoteDestination(pending, uri)
+                        }
+                        try {
+                            if (format == WholeNoteExportFormat.PNG) {
+                                pageExportGateway.pickPng(name, onPicked)
+                            } else {
+                                pageExportGateway.pickPdf(name, onPicked)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            discardWholeNotePending(pending)
+                            wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                        }
+                    }
+
+                    WholeNoteExportFormat.PRINT -> {
+                        val launched = try {
+                            // The gateway copies the bytes before returning; print writes later.
+                            pagePrintGateway.print(NOTE_PAGE_PRINT_JOB_NAME, bytes)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            false
+                        } finally {
+                            bytes.fill(0)
+                        }
+                        if (!launched) {
+                            wholeNoteNotice = WholeNoteExportOutcome.FAILED
+                        }
+                    }
+                }
+            } finally {
+                tiles.forEach { tile -> runCatching { tile.bitmap.recycle() } }
+                stitched?.let { bitmap -> runCatching { bitmap.recycle() } }
+                // Restore the reader's place and page geometry on every exit path.
+                zoom = savedZoom
+                pan = savedPan
+                editorMode = savedMode
+                runCatching { noteScrollState.scrollTo(savedScroll) }
+                wholeNoteBusy = false
+            }
+        }
+    }
+
     // A lock while the SAF picker is open must discard the captured page immediately. During an
     // in-flight encode the coroutine discards it itself once the flatten returns.
     LaunchedEffect(vaultStatus) {
-        if (vaultStatus != VaultStatus.UNLOCKED && !exportEncoding) {
-            pendingExport?.let { pending ->
-                discardPending(pending)
-                exportNotice = NotePageExportOutcome.LOCKED
+        if (vaultStatus != VaultStatus.UNLOCKED) {
+            if (!exportEncoding) {
+                pendingExport?.let { pending ->
+                    discardPending(pending)
+                    exportNotice = NotePageExportOutcome.LOCKED
+                }
+            }
+            pendingWholeNote?.let { pending ->
+                discardWholeNotePending(pending)
+                wholeNoteNotice = WholeNoteExportOutcome.LOCKED
             }
         }
     }
@@ -434,6 +727,8 @@ fun NoteEditorScreen(
         onDispose {
             pendingExport?.discard()
             pendingExport = null
+            pendingWholeNote?.discard()
+            pendingWholeNote = null
         }
     }
 
@@ -485,10 +780,12 @@ fun NoteEditorScreen(
         }
     }
 
-    // Back is layered: the page-export warning first, then leaving Draw mode, then the editor.
+    // Back is layered: the export warnings first, then leaving Draw mode, then the editor.
     fun requestBack() {
         if (exportWarningOpen) {
             exportWarningOpen = false
+        } else if (wholeNoteWarningOpen) {
+            wholeNoteWarningOpen = false
         } else if (editorMode == EditorMode.DRAW) {
             editorMode = EditorMode.PREVIEW
         } else {
@@ -605,6 +902,24 @@ fun NoteEditorScreen(
                                 exportWarningOpen = true
                             },
                         )
+                        // Whole-note export/print: scroll-stitches the rendered note (typed
+                        // content + paper + ink) behind the same explicit unencrypted warning.
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.editor_export_note),
+                                    style = NoteZeroType.Callout,
+                                )
+                            },
+                            enabled = !state.loading && !state.missing &&
+                                !state.sessionCleared && pageHasContent && !wholeNoteBusy,
+                            modifier = Modifier.testTag("editor_export_note"),
+                            onClick = {
+                                menuOpen = false
+                                wholeNoteNotice = null
+                                wholeNoteWarningOpen = true
+                            },
+                        )
                         // Table row/column helpers operate on the table under the caret; they
                         // are unavailable in preview mode and when the caret is outside one.
                         val tableAtCaret = MarkdownTableEdit.tableAt(bodyField.text, bodyField.selection.start)
@@ -673,6 +988,25 @@ fun NoteEditorScreen(
                         .fillMaxWidth()
                         .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
                         .testTag("editor_export_page_notice"),
+                )
+            }
+            // Non-secret whole-note export status, same policy as the page notice above.
+            wholeNoteNotice?.let { notice ->
+                Text(
+                    text = stringResource(wholeNoteExportNoticeRes(notice)),
+                    style = NoteZeroType.Caption,
+                    color = if (notice == WholeNoteExportOutcome.FAILED ||
+                        notice == WholeNoteExportOutcome.LOCKED ||
+                        notice == WholeNoteExportOutcome.TOO_LARGE
+                    ) {
+                        LocalNoteZeroColors.current.dangerText
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                        .testTag("editor_export_note_notice"),
                 )
             }
             when {
@@ -1174,6 +1508,15 @@ fun NoteEditorScreen(
             onPdf = { startPageExport(NotePageExportFormat.PDF) },
             onPrint = { startPagePrint() },
             onDismiss = { exportWarningOpen = false },
+        )
+    }
+
+    if (wholeNoteWarningOpen) {
+        WholeNoteExportWarningDialog(
+            onPng = { startWholeNoteExport(WholeNoteExportFormat.PNG) },
+            onPdf = { startWholeNoteExport(WholeNoteExportFormat.PDF) },
+            onPrint = { startWholeNoteExport(WholeNoteExportFormat.PRINT) },
+            onDismiss = { wholeNoteWarningOpen = false },
         )
     }
 

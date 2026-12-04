@@ -3,6 +3,35 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [0.2.1] — whole-note export/print (2026-12-04)
+
+Adds whole-note export and print: scroll-stitched capture at 100% zoom, one long PNG or
+multi-page A4 PDF/print, with restored scroll/zoom and the same explicit unencrypted warnings
+and no-cache rules. See the increment-27 notes below. Reproducible APK/AAB refreshed.
+
+## [Unreleased] — whole-note export and print (2026-12-04, increment 27)
+
+### Added
+- Editor overflow **Export whole note** (`editor_export_note`): explicit UNENCRYPTED warning with
+  **PNG / PDF / Print**. Captures the full note by scrolling at 100% zoom and stitching viewport
+  tiles with overlap; restores scroll/zoom/mode afterwards. Bounded long edge 16,000 px / ~64 MiB
+  and tile count; too-large notes fail with `editor_export_note_too_large` and write nothing.
+- PNG = one long stitched image; PDF = multi-page A4 slices; Print = same multi-page PDF through
+  the existing in-memory print adapter. Names sanitized `<title>-note.png/pdf` (fallback `note`).
+- Security/lifecycle equivalent to page export: no plaintext cache/sidecar, external-activity
+  bracket, UNLOCKED/item rechecks before capture and write, tile/bitmap/byte recycling, no logging;
+  current-page export and all existing behavior unchanged.
+- Tests: `NoteTileStitchTest` 10, `NoteWholeExportNamingTest` 6, `NoteWholeExportTest` 13 flow;
+  full **1595 unit / 0 failures / 129 classes**, **43/43 instrumented**.
+- Docs: README/ROADMAP/TESTING/STRINGS/NOTABILITY-PIVOT/fastlane, CONTRACTS-PHASE21,
+  VERIFICATION §33, screenshots 69–71.
+
+### Verified (measured)
+- Emulator: 40-line note with ink exported whole as a **1080×3150 PNG** containing all lines and
+  the stroke without seams; PDF reported **3 A4 pages** and rendered page 1 with text + ink.
+  Scroll/zoom restored after export; no attachment/cache file.
+- Reproducible hashes in VERIFICATION §33.
+
 ## [0.2.0] — note-first release (2026-12-03)
 
 The note-first pivot: encrypted vector ink directly on notes, paper templates, Draw-mode

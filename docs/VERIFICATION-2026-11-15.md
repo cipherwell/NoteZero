@@ -1577,3 +1577,49 @@ legacy drawings remain readable.
 4. Encrypted audio recording/media attached to notes; imported PDFs as note pages.
 5. Offline handwriting search/OCR; accessibility pass for drawing/TalkBack.
 6. F-Droid publication window (2027-02-15), store assets.
+
+---
+
+## 33. Increment 27 — whole-note export and print (2026-12-04)
+
+Scope: export/print the full note, not only the current viewport. Contract:
+`docs/CONTRACTS-PHASE21.md`; implementation: `ui/editor/NoteWholeExport.kt` + `NoteEditorScreen`.
+
+### 33.1 Implementation
+
+| Check | Result |
+|---|---|
+| Entry point | overflow **Export whole note** (`editor_export_note`), enabled when loaded/non-empty; Edit switches to rendered Preview; warning `editor_export_note_warning` with PNG/PDF/Print/Cancel |
+| Capture | saves scroll/zoom/mode; forces 100% zoom + top; contentHeight = viewportH + scrollState.maxValue; scrolls in viewport-sized steps with overlap; captures via existing `NotePageCapture`; stitches rows with overlap (pure `stitchNoteTiles`), crops bottom; restores scroll/zoom/mode in `finally` |
+| Bounds | max long edge 16,000 px, ~64 MiB pixel budget, 512 tiles; overly long notes fail before capture with `editor_export_note_too_large`, write nothing |
+| PNG | one long stitched image |
+| PDF | multi-page A4 (bitmap sliced at A4 aspect, white paper, scale-to-width; ≤512 pages) via new `NotePageFullEncoder` |
+| Print | multi-page PDF through the existing in-memory `NotePagePrintGateway`, generic “NoteZero page” job name |
+| Security | no cache/sidecar/attachment; external-activity bracket; UNLOCKED/item rechecks before capture, per-tile and before write; tiles/bitmap/bytes recycled/zeroed; no logging; current-page export unchanged |
+| Tests | 10 stitch + 6 naming + 13 Robolectric flow; full **1595 unit / 0 failures / 129 classes**; **43/43 instrumented** |
+
+### 33.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Long note | created `WholeQA` with a 40-line Markdown body and a pen stroke near the top |
+| Warning | overflow → Export whole note showed the explicit whole-note UNENCRYPTED warning with PNG/PDF/Print |
+| Whole PNG | exported **1080×3150** long PNG containing every line and the ink stroke, no seams (`70-whole-note-export-png`); scroll/zoom restored |
+| Whole PDF | exported multi-page PDF; `pdfinfo` → **3 pages, A4 595×842 pt**; page 1 rendered with text + ink (`71-whole-note-export-pdf-page1`) |
+| Print | whole-note Print uses the same multi-page PDF path (system print dialog path device-verified in §31); current-page export still works |
+| Residue | no export bitmap/file in app data; only the user Downloads |
+
+### 33.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `0567935feee94b68fce2ccfa2fe67f09b86ad51761357f7c26eccc9c80dfba0b` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `9bd8451aeb6a4aec57adc09ab51e231ba1d29fbe49ef60a7681920907389eb11` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 33.4 Residual
+
+- Fixed page geometry/pagination (ink no-reflow on typed edits) remains the structural gap.
+- Whole-note capture is a viewport stitch, not a persisted page model; very long notes hit the
+  documented memory bound.
+- Lasso select/move/recolour, audio/media, OCR/accessibility, F-Droid remain future work.

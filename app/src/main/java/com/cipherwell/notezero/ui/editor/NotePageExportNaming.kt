@@ -40,7 +40,16 @@ internal fun notePageExportName(title: String, format: NotePageExportFormat): St
  * bounds the result to [NOTE_PAGE_EXPORT_MAX_BASE_LENGTH] characters and falls back to
  * [NOTE_PAGE_EXPORT_FALLBACK_BASE] when nothing usable is left.
  */
-internal fun notePageExportBase(title: String): String {
+internal fun notePageExportBase(title: String): String =
+    sanitizedExportTitleBase(title, NOTE_PAGE_EXPORT_FALLBACK_BASE, NOTE_PAGE_EXPORT_MAX_BASE_LENGTH)
+
+/**
+ * Shared sanitisation for the flattened-export suggested names (page and whole-note exports):
+ * trims, drops one trailing `.png`/`.pdf` extension (any case), replaces path separators,
+ * Windows-reserved characters and control characters with `_`, bounds the result to [maxLength]
+ * characters and returns [fallback] when nothing usable is left. Pure (display data only).
+ */
+internal fun sanitizedExportTitleBase(title: String, fallback: String, maxLength: Int): String {
     var trimmed = title.trim()
     if (trimmed.endsWith(PNG_EXTENSION, ignoreCase = true)) {
         trimmed = trimmed.dropLast(PNG_EXTENSION.length)
@@ -55,8 +64,8 @@ internal fun notePageExportBase(title: String): String {
                 character.isISOControl()
             append(if (illegal) '_' else character)
         }
-    }.trim().trimEnd('.').take(NOTE_PAGE_EXPORT_MAX_BASE_LENGTH).trim()
-    return sanitized.ifEmpty { NOTE_PAGE_EXPORT_FALLBACK_BASE }
+    }.trim().trimEnd('.').take(maxLength.coerceAtLeast(1)).trim()
+    return sanitized.ifEmpty { fallback }
 }
 
 private const val PNG_EXTENSION = ".png"

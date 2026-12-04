@@ -23,9 +23,11 @@ Pivot increments:
   paper**; edit mode exports the rendered preview; viewport capture, no plaintext cache.
 - **Increment 26 (shipped):** **system Print** of the current page via an in-memory A4 PDF print
   adapter (generic job name, no cache/sidecar).
-- **Next:** full-note/paged export and print; fixed page geometry that keeps ink stable when typed
-  content reflows; lasso select/move/recolour; audio recording encrypted to notes; imported PDFs
-  as note pages; offline handwriting search/OCR; accessibility.
+- **Increment 27 (shipped):** **whole-note export/print** via scroll-stitched capture; long PNG,
+  multi-page A4 PDF/print; bounded memory and restored scroll/zoom.
+- **Next:** fixed page geometry that keeps ink stable when typed content reflows; lasso
+  select/move/recolour; audio recording encrypted to notes; imported PDFs as note pages; offline
+  handwriting search/OCR; accessibility.
 
 Guiding rules:
 - **Notes first.** The app opens on the Notes list; the workspace surfaces (Library, readers,

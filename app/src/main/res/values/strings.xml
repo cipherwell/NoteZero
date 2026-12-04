@@ -788,4 +788,18 @@
     <string name="editor_export_page_print">Print</string>
     <string name="editor_export_page_print_failed">Could not open printing.</string>
 
+    <!-- Whole-note export (increment 27) -->
+    <string name="editor_export_note">Export whole note</string>
+    <string name="editor_export_note_warning_title">Export the whole UNENCRYPTED note?</string>
+    <string name="editor_export_note_warning">This saves a flattened copy of the whole note, including ink and paper, outside the vault. Anyone with the file can read it. The encrypted note stays in NoteZero.</string>
+    <string name="editor_export_note_png">PNG image</string>
+    <string name="editor_export_note_pdf">PDF document</string>
+    <string name="editor_export_note_print">Print</string>
+    <string name="editor_export_note_cancel">Cancel</string>
+    <string name="editor_export_note_saved">Whole note exported.</string>
+    <string name="editor_export_note_failed">Could not export the whole note.</string>
+    <string name="editor_export_note_locked">Vault locked; the exported note was discarded.</string>
+    <string name="editor_export_note_cancelled">Export cancelled.</string>
+    <string name="editor_export_note_too_large">This note is too long to export as one image.</string>
+
 </resources>
