@@ -134,7 +134,7 @@ class NoteInkEditorTest {
 
         composeRule.onNodeWithTag("editor_ink_layer").assertExists()
         composeRule.onNodeWithTag("editor_ink_hint").assertExists()
-        composeRule.onNodeWithText("Ink is encrypted with this note. One finger draws; two fingers scroll.").assertExists()
+        composeRule.onNodeWithText("Ink is encrypted with this note. One finger draws; two fingers scroll or pinch.").assertExists()
         composeRule.onNodeWithTag("editor_draw_toggle").assertExists()
 
         composeRule.onNodeWithTag("editor_body").assertDoesNotExist()
@@ -338,15 +338,36 @@ class NoteInkEditorTest {
     }
 
     @Test
+    fun `two finger pinch zooms the note page without committing ink`() {
+        openEditor(body = "hello")
+        enterDrawMode()
+
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(0, Offset(50f, 50f))
+            down(1, Offset(170f, 50f))
+            moveBy(0, Offset(-40f, 0f))
+            moveBy(1, Offset(40f, 0f))
+            up(0)
+            up(1)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("editor_ink_zoom_level")
+            .performScrollTo().assertTextEquals("167%")
+        leaveEditor()
+        assertNull("pinch navigation must not commit ink", storedSketch())
+    }
+
+    @Test
     fun `two finger drag scrolls without committing ink`() {
         openEditor(body = "hello")
         enterDrawMode()
 
         composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
-            down(0, Offset(80f, 200f))
-            down(1, Offset(240f, 200f))
-            moveBy(0, Offset(0f, -180f))
-            moveBy(1, Offset(0f, -180f))
+            down(0, Offset(50f, 80f))
+            down(1, Offset(170f, 80f))
+            moveBy(0, Offset(0f, -40f))
+            moveBy(1, Offset(0f, -40f))
             up(0)
             up(1)
         }

@@ -1407,3 +1407,45 @@ enlarged page.
 - Ink still reflows with typed content; fixed page geometry/pagination remains the structural gap.
 - Note export/print still excludes ink/paper.
 - Pan is not clamped; Fit is the explicit reset (keeps the implementation simple and testable).
+
+---
+
+## 29. Increment 24 — pinch-to-zoom + two-finger pan on the note page (2026-12-03)
+
+Scope: make the note page zoom gesture-native. Implementation: `NoteInkOverlay` two-pointer
+branch (`onTwoFingerTransform`) feeding the same zoom/pan state as the increment-23 controls.
+
+### 29.1 Implementation
+
+| Check | Result |
+|---|---|
+| Pinch | Pinch distance → zoom factor, applied to the page `graphicsLayer` (100–300%) with a clipped viewport; a second pointer cancels the draft and commits no ink |
+| Two-finger pan | Centroid movement → viewport pan when zoomed; at 100% the same movement scrolls the note through the shared `ScrollState` |
+| Compatibility | Zoom buttons / Fit / Pan mode from increment 23 remain; one-finger pen/highlighter/eraser/lasso/shape unchanged |
+| Hint | “Ink is encrypted with this note. One finger draws; two fingers scroll or pinch.” |
+| Tests | `NoteInkOverlayGestureTest` proves pinch invokes transforms without drawing; editor test 100%→167% pinch + no stored ink; full **1538 unit / 0 failures / 124 classes**; **43/43 instrumented OK** |
+
+### 29.2 Verification
+
+| Check | Result |
+|---|---|
+| Unit | **1538 / 0 failures / 0 errors / 0 skipped** (124 classes) |
+| Instrumented | **OK (43 tests)** incl. note E2E |
+| Gesture | two-pointer pinch transforms the viewport; no ink committed |
+| Device limitation | adb cannot inject a reliable two-pointer pinch; pinch is verified by Robolectric multi-touch tests, while device QA covers controls/Pan (increment 23) |
+| Storage/security | no storage/payload/permission/network changes; zoom/pan remain transient UI state |
+| Offline/token | offline guard OK; token lint clean |
+
+### 29.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `bc287ef9510626aa3fbbbd487e8535b6e115706fec0539b071382ec48dc55e66` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `6e7e3e18f19f4be4ba6fa6dd13aca5a4c2d4cffd8bd979d5ad184bc596829b7e` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 29.4 Residual
+
+- Ink still reflows with typed content; fixed page geometry/pagination remains the structural gap.
+- Note export/print still excludes ink/paper.
+- Pan is un-clamped; Fit resets.

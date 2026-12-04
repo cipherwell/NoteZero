@@ -686,8 +686,17 @@ fun NoteEditorScreen(
                                                 ink = state.ink.ink,
                                                 width = state.ink.width,
                                                 interactive = !panMode,
-                                                onScrollBy = { delta ->
-                                                    noteScrollState.dispatchRawDelta(delta)
+                                                onTwoFingerTransform = { factor, panDelta ->
+                                                    val nextZoom = (zoom * factor)
+                                                        .coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                                    if (nextZoom == MIN_ZOOM) {
+                                                        zoom = MIN_ZOOM
+                                                        pan = Offset.Zero
+                                                        noteScrollState.dispatchRawDelta(-panDelta.y)
+                                                    } else {
+                                                        zoom = nextZoom
+                                                        pan += panDelta
+                                                    }
                                                 },
                                                 onStroke = { points ->
                                                     inkClearedNotice = false

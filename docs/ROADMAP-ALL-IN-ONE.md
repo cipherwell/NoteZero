@@ -17,9 +17,11 @@ Pivot increments:
   scroll position.
 - **Increment 23 (shipped):** zoom controls (100–300%), viewport Pan surface, Fit reset;
   drawing while zoomed remains normalised vector ink.
-- **Next:** pinch-to-zoom gesture; page geometry that keeps ink fixed when typed content reflows;
-  lasso select/move/recolour; note export/print including ink; audio recording encrypted to
-  notes; imported PDFs as note pages; offline handwriting search/OCR; accessibility.
+- **Increment 24 (shipped):** pinch-to-zoom + two-finger pan directly on the note page; at 100%
+  the same gesture scrolls.
+- **Next:** page geometry that keeps ink fixed when typed content reflows; lasso select/move/
+  recolour; note export/print including ink; audio recording encrypted to notes; imported PDFs
+  as note pages; offline handwriting search/OCR; accessibility.
 
 Guiding rules:
 - **Notes first.** The app opens on the Notes list; the workspace surfaces (Library, readers,

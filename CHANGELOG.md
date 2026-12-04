@@ -3,6 +3,24 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — pinch-to-zoom on the note page (2026-12-03, increment 24)
+
+### Added
+- **Pinch-to-zoom + two-finger pan** directly on the note ink page: a second pointer cancels the
+  draft; pinch distance drives the zoom factor and centroid movement pans the enlarged page. At
+  100% zoom the same gesture scrolls the note; the existing zoom controls and Pan mode remain.
+- Hint updated: “One finger draws; two fingers scroll or pinch.”
+- Tests: a new `NoteInkOverlayGestureTest` proves a two-pointer pinch reports transforms without
+  drawing; the editor pinch test verifies 100%→167% zoom and no committed ink; full **1538 unit /
+  0 failures / 124 classes**, **43/43 instrumented**.
+- Docs: README/ROADMAP/TESTING/NOTABILITY-PIVOT/fastlane; VERIFICATION §29.
+
+### Verified (measured)
+- Robolectric pinch gesture zoomed the editor page and persisted no ink; full unit/instrumented
+  suites green. Emulator QA for zoom controls/Pan from increment 23; adb cannot inject a reliable
+  two-pointer pinch, so the pinch path is verified by Compose multi-touch tests.
+- Reproducible APK/AAB hashes in VERIFICATION §29.
+
 ## [Unreleased] — note page zoom + viewport pan (2026-12-03, increment 23)
 
 ### Added

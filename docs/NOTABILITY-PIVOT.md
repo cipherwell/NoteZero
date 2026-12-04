@@ -58,7 +58,8 @@ Sources (studied 2026-12-02):
    choice is encrypted content and persists; Pan mode scrolls without drawing. *Increment 22:*
    two-finger vertical scrolling while the pen remains active. *Increment 23:* zoom controls
    (100–300%), viewport Pan and Fit reset; drawing while zoomed still writes normalised ink.
-   Remaining: pinch-to-zoom gesture and fixed page geometry/no-reflow anchoring.
+   *Increment 24:* pinch-to-zoom and two-finger pan directly on the page. Remaining: fixed page
+   geometry/no-reflow anchoring and ink-inclusive export/print.
 2. **Toolbox depth** — lasso selection/move/recolour, straight-line/ruler/shape previews, pressure
    curves, per-note ink defaults, note covers/templates.
 3. **Media and audio** — encrypted image/scan insertion, audio recording + playback pinned to

@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,8 +49,8 @@ internal const val NOTE_INK_LAYER_TAG = "editor_ink_layer"
  * [interactive] is false in Preview mode: committed ink is still painted but the layer never
  * consumes pointer input, so the preview keeps scrolling and checklist taps. In Draw mode one
  * pointer draws (pen/highlighter/eraser/lasso/shape); a tap becomes a dot. A **second pointer**
- * cancels the draft and turns the gesture into two-finger vertical scrolling of the note
- * ([onScrollBy]), so drawing and navigation can share the same page.
+ * cancels the draft and turns the gesture into two-finger navigation: pinch distance drives
+ * [onTwoFingerTransform] (zoom factor + centroid pan), so drawing and navigation share one page.
  *
  * Nothing here logs and no pixel data leaves memory: only normalised points are handed to the
  * ViewModel, which persists the document inside the note's encrypted envelope.
@@ -62,7 +63,7 @@ internal fun NoteInkOverlay(
     ink: SketchInk,
     width: SketchWidth,
     interactive: Boolean,
-    onScrollBy: ((Float) -> Unit)? = null,
+    onTwoFingerTransform: ((Float, Offset) -> Unit)? = null,
     onStroke: (List<SketchPoint>) -> Unit,
     onShape: (SketchPoint, SketchPoint) -> Unit,
     onErase: (List<SketchPoint>) -> Unit,
@@ -75,7 +76,7 @@ internal fun NoteInkOverlay(
     val currentOnShape by rememberUpdatedState(onShape)
     val currentOnErase by rememberUpdatedState(onErase)
     val currentOnLasso by rememberUpdatedState(onLasso)
-    val currentOnScrollBy by rememberUpdatedState(onScrollBy)
+    val currentOnTransform by rememberUpdatedState(onTwoFingerTransform)
 
     var draftStroke by remember { mutableStateOf<List<SketchPoint>>(emptyList()) }
     var draftShape by remember { mutableStateOf<Pair<SketchPoint, SketchPoint>?>(null) }
@@ -101,29 +102,40 @@ internal fun NoteInkOverlay(
                 } else {
                     draftStroke = points.toList()
                 }
-                var scrolling = false
-                var lastScrollY = 0f
+                var navigating = false
+                var lastCentroid = Offset.Zero
+                var lastSpan = 0f
                 while (true) {
                     val event = awaitPointerEvent()
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) break
                     if (pressed.size >= 2) {
-                        // Two fingers navigate: cancel the draft and consume the gesture as
-                        // vertical scrolling instead of letting it become ink.
-                        if (!scrolling) {
-                            scrolling = true
+                        // Two fingers navigate: cancel the draft and feed pinch/pan to the page
+                        // viewport instead of letting it become ink.
+                        val centroid = Offset(
+                            pressed.map { it.position.x }.average().toFloat(),
+                            pressed.map { it.position.y }.average().toFloat(),
+                        )
+                        val span = pressed.map { (it.position - centroid).getDistance() }.average().toFloat()
+                        if (!navigating) {
+                            navigating = true
                             draftStroke = emptyList()
                             draftShape = null
-                            lastScrollY = pressed.map { it.position.y }.average().toFloat()
+                            lastCentroid = centroid
+                            lastSpan = span
+                        } else {
+                            val factor = if (lastSpan > 0.5f) span / lastSpan else 1f
+                            val pan = centroid - lastCentroid
+                            if (factor != 1f || pan != Offset.Zero) {
+                                currentOnTransform?.invoke(factor, pan)
+                            }
+                            lastCentroid = centroid
+                            lastSpan = span
                         }
-                        val currentY = pressed.map { it.position.y }.average().toFloat()
-                        val delta = lastScrollY - currentY
-                        if (delta != 0f) currentOnScrollBy?.invoke(delta)
-                        lastScrollY = currentY
                         event.changes.forEach { it.consume() }
                         continue
                     }
-                    if (scrolling) {
+                    if (navigating) {
                         event.changes.forEach { it.consume() }
                         continue
                     }
@@ -147,7 +159,7 @@ internal fun NoteInkOverlay(
                 }
                 draftStroke = emptyList()
                 draftShape = null
-                if (scrolling) return@awaitEachGesture
+                if (navigating) return@awaitEachGesture
                 when (tool) {
                     SketchTool.SHAPE -> if (shouldCommitInkShape(shapeStart, shapeEnd)) {
                         currentOnShape(shapeStart, shapeEnd)
