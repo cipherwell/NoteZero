@@ -9,6 +9,13 @@ Adds whole-note export and print: scroll-stitched capture at 100% zoom, one long
 multi-page A4 PDF/print, with restored scroll/zoom and the same explicit unencrypted warnings
 and no-cache rules. See the increment-27 notes below. Reproducible APK/AAB refreshed.
 
+## [0.2.5] — accessible selection transform actions (2026-12-04)
+
+The selection action row now offers **Scale up**, **Scale down** and **Rotate** buttons in
+addition to recolour/duplicate/delete/deselect, so the transform model is usable without the
+canvas handles (TalkBack/keyboard/unreliable handles). Each is one undoable edit and keeps the
+selection. No permission/payload change.
+
 ## [0.2.4] — resize/rotate ink selection (2026-12-04)
 
 Lasso selection gains four corner scale handles and a rotate handle with live preview and one

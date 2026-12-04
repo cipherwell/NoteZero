@@ -603,6 +603,23 @@ class NoteInkEditorTest {
     }
 
     @Test
+    fun `scale and rotate action buttons transform the selection`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("editor_ink_scale_up")
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        clickTag("editor_ink_scale_down")
+        clickTag("editor_ink_rotate_selection")
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+
+        leaveEditor()
+        val strokes = storedSketch()!!.strokes
+        assertEquals("transforms must not add or remove ink", 2, strokes.size)
+    }
+
+    @Test
     fun `deselecting clears the selection actions without touching the ink`() {
         openEditor(body = "")
         enterDrawMode()

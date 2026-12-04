@@ -812,4 +812,8 @@
     <!-- Move/duplicate ink selection (increment 29) -->
     <string name="editor_ink_duplicate_selection">Duplicate</string>
 
+    <string name="editor_ink_scale_up">Scale up</string>
+    <string name="editor_ink_scale_down">Scale down</string>
+    <string name="editor_ink_rotate_selection">Rotate</string>
+
 </resources>

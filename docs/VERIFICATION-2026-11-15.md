@@ -1742,3 +1742,48 @@ Contract: `docs/CONTRACTS-PHASE24.md`; model/overlay/editor on top of Phase-23.
   fidelity remain limitations.
 - Handles are canvas-drawn only; TalkBack cannot scale/rotate (action-row buttons only).
 - Fixed page geometry/no-reflow, audio/media, OCR/accessibility, F-Droid remain.
+
+---
+
+## 37. Increment 31 — accessible selection transform actions (2026-12-04)
+
+Scope: make the transform model usable without canvas handles for TalkBack/keyboard/unreliable
+small handles. No permission/payload change.
+
+### 37.1 Implementation
+
+| Check | Result |
+|---|---|
+| Actions | Selection row adds **Scale up** (`editor_ink_scale_up`, ×1.25), **Scale down**
+  (`editor_ink_scale_down`, ×0.8), **Rotate** (`editor_ink_rotate_selection`, +15°), in addition
+  to Recolour/Duplicate/Delete/Deselect |
+| Behaviour | Each action calls the existing scale/rotate model; one undo step, page clamp,
+  selection stays active; no gesture handles required |
+| Accessibility | Plain `TextButton`s with text labels and tags, reachable by TalkBack/keyboard;
+  selection count text remains; no new permission/payload |
+| Tests | New Robolectric test exercises all three buttons and asserts ink count/selection
+  preserved; full **1639 unit / 0 failures / 130 classes**; **43/43 instrumented** |
+
+### 37.2 Verification
+
+| Step | Result |
+|---|---|
+| Unit/instrumented | 1639 / 130 classes / 0 failures; 43/43 instrumented |
+| UI test | scale up → scale down → rotate sequence keeps 1 selected and 2 strokes |
+| Device | Existing device QA covers selection/actions; transform math is covered by model and
+  Robolectric handle/actions tests |
+| Security | no storage/payload/permission/network change |
+
+### 37.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `a10827dcb579ef9d4fb5ae8102d9cb82fdc6a9c5a67726c3d7f9c84f51ff3680` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `5ea05eb7a028237fa880090780ad7c1e968c5aea57b8a020329f374decb852f3` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 37.4 Residual
+
+- Accessibility remains partial: canvas handles/drawing are not TalkBack-operable; the action
+  buttons provide a fallback for transforms only.
+- Fixed page geometry/no-reflow, audio/media, OCR, F-Droid remain.

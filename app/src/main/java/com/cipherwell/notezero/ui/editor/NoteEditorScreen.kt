@@ -1182,6 +1182,18 @@ fun NoteEditorScreen(
                                         inkClearedNotice = false
                                         viewModel.duplicateInkSelection()
                                     },
+                                    onScaleUp = {
+                                        inkClearedNotice = false
+                                        viewModel.scaleInkSelection(1.25f)
+                                    },
+                                    onScaleDown = {
+                                        inkClearedNotice = false
+                                        viewModel.scaleInkSelection(0.8f)
+                                    },
+                                    onRotate = {
+                                        inkClearedNotice = false
+                                        viewModel.rotateInkSelection(15f)
+                                    },
                                     onDelete = {
                                         inkClearedNotice = false
                                         viewModel.deleteInkSelection()
@@ -1681,6 +1693,9 @@ private fun InkSelectionActions(
     count: Int,
     onRecolor: () -> Unit,
     onDuplicate: () -> Unit,
+    onScaleUp: () -> Unit,
+    onScaleDown: () -> Unit,
+    onRotate: () -> Unit,
     onDelete: () -> Unit,
     onDeselect: () -> Unit,
 ) {
@@ -1709,6 +1724,24 @@ private fun InkSelectionActions(
             modifier = Modifier.testTag("editor_ink_duplicate_selection"),
         ) {
             Text(stringResource(R.string.editor_ink_duplicate_selection), style = NoteZeroType.Caption)
+        }
+        TextButton(
+            onClick = onScaleUp,
+            modifier = Modifier.testTag("editor_ink_scale_up"),
+        ) {
+            Text(stringResource(R.string.editor_ink_scale_up), style = NoteZeroType.Caption)
+        }
+        TextButton(
+            onClick = onScaleDown,
+            modifier = Modifier.testTag("editor_ink_scale_down"),
+        ) {
+            Text(stringResource(R.string.editor_ink_scale_down), style = NoteZeroType.Caption)
+        }
+        TextButton(
+            onClick = onRotate,
+            modifier = Modifier.testTag("editor_ink_rotate_selection"),
+        ) {
+            Text(stringResource(R.string.editor_ink_rotate_selection), style = NoteZeroType.Caption)
         }
         TextButton(
             onClick = onDelete,

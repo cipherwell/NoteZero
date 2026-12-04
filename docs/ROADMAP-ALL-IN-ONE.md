@@ -31,6 +31,8 @@ Pivot increments:
   selection (copies selected); no-ops at bounds.
 - **Increment 30 (shipped):** **resize** via corner handles and **rotate** via handle with live
   preview and one undo per gesture; clamped/no-op transforms.
+- **Increment 31 (shipped):** accessible **Scale up / Scale down / Rotate** selection buttons for
+  TalkBack/keyboard/non-handle use.
 - **Next:** fixed page geometry that keeps ink stable when typed content reflows; audio recording
   encrypted to notes; imported PDFs as note pages; offline handwriting search/OCR; accessibility.
 

@@ -1,0 +1,1 @@
+Ink selection accessibility: the selection action row now has Scale up, Scale down and Rotate buttons, so transforms work with TalkBack/keyboard and without dragging canvas handles. Move, duplicate, recolour, delete and deselect remain. Plus encrypted ink, paper templates, scroll/pinch/zoom and page/whole-note export/print from 0.2.x.
