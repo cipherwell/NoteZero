@@ -16,15 +16,16 @@ rc=0
 fail() { echo "OFFLINE-VIOLATION: $*" >&2; rc=1; }
 
 echo "== 1. declared permissions (source manifest)"
-# Only USE_BIOMETRIC may be declared; everything else is a smell.
+# Only local permissions may be declared: biometric unlock and local audio recording.
+# Everything else (especially network) is a smell.
 # Skip explicit removal nodes (tools:node="remove"): those are the offline guard itself.
 mapfile -t perms < <(grep -v 'tools:node="remove"' "$MANIFEST_SRC" \
   | grep -o 'android:name="android\.permission\.[A-Z_]*"' \
   | sed 's/.*permission\.//; s/"//')
 for p in "${perms[@]}"; do
   case "$p" in
-    USE_BIOMETRIC) ;;
-    *) fail "permission declared: $p (only USE_BIOMETRIC is allowed)" ;;
+    USE_BIOMETRIC|RECORD_AUDIO) ;;
+    *) fail "permission declared: $p (only USE_BIOMETRIC and RECORD_AUDIO are allowed)" ;;
   esac
 done
 
