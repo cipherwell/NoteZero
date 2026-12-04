@@ -52,3 +52,20 @@ Full-note pagination/export is explicitly out of scope (residual roadmap).
 ## Non-goals
 
 Full-note/paged PDF export, print intent/PrintManager, audio/media, fixed page geometry, OCR.
+
+
+## Addendum — system Print (increment 26)
+
+Add a **Print** option to the same explicit unencrypted page-export warning:
+- New string `editor_export_page_print` ("Print"), `editor_export_page_print_failed`; tag
+  `editor_export_page_print`.
+- After choosing Print, capture/encode the page to a one-page A4 PDF in memory, then open the
+  Android system print dialog via an injectable `NotePagePrintGateway` (production `PrintManager`
+  + `PrintDocumentAdapter` writing the supplied PDF bytes directly to the print destination; no
+  app cache/sidecar file). Bracket the system dialog with begin/endExternalActivity; a lock
+  before launch discards the bytes; failures show `editor_export_page_print_failed`.
+- No new permission. The print service receives the explicit user-triggered PDF; no logging and no
+  title/body/ink in the adapter name beyond the already-visible suggested title? Use a generic
+  job name ("NoteZero page") to avoid leaking content metadata to print services.
+- Tests with a fake print gateway: warning has Print; PDF bytes passed once; cancel/failure/lock
+  paths; no attachment/cache. Native PrintManager is device-only.

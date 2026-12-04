@@ -93,10 +93,14 @@ class NotePageExportTest {
         var pngResult: ByteArray? = PNG_BYTES.copyOf()
         var pdfResult: ByteArray? = PDF_BYTES.copyOf()
 
+        /** Test hook: runs inline just before the encode (e.g. to simulate a vault lock). */
+        var beforeEncode: (() -> Unit)? = null
+
         override fun encodePng(bitmap: Bitmap): ByteArray? {
             pngCalls += 1
             lastBitmap = bitmap
             lastBitmapRecycled = bitmap.isRecycled
+            beforeEncode?.invoke()
             return pngResult?.copyOf()
         }
 
@@ -104,6 +108,7 @@ class NotePageExportTest {
             pdfCalls += 1
             lastBitmap = bitmap
             lastBitmapRecycled = bitmap.isRecycled
+            beforeEncode?.invoke()
             return pdfResult?.copyOf()
         }
     }
@@ -157,6 +162,27 @@ class NotePageExportTest {
         }
     }
 
+    /** Print gateway fake: records the job name and the PDF bytes handed to the system. */
+    private class FakePagePrintGateway : NotePagePrintGateway {
+        val jobNames: MutableList<String> = mutableListOf()
+        val printedBytes: MutableList<ByteArray> = mutableListOf()
+        var printCalls: Int = 0
+            private set
+        var result: Boolean = true
+
+        /** The exact array handed over, so the test can assert the flow zeroes it afterwards. */
+        var lastReference: ByteArray? = null
+            private set
+
+        override fun print(jobName: String, pdfBytes: ByteArray): Boolean {
+            printCalls += 1
+            jobNames += jobName
+            printedBytes += pdfBytes.copyOf()
+            lastReference = pdfBytes
+            return result
+        }
+    }
+
     // ---- Fixtures ------------------------------------------------------------------------
 
     @Before
@@ -184,6 +210,7 @@ class NotePageExportTest {
         capture: NotePageCapture = FakePageCapture(),
         encoder: NotePageEncoder = FakePageEncoder(),
         gateway: NotePageExportGateway = FakePageGateway(),
+        printGateway: NotePagePrintGateway = FakePagePrintGateway(),
         captureBackDispatcher: ((OnBackPressedDispatcher) -> Unit)? = null,
     ): MutableState<Boolean> {
         val open = mutableStateOf(true)
@@ -203,6 +230,7 @@ class NotePageExportTest {
                         pageCapture = capture,
                         pageExportGateway = gateway,
                         pageEncoder = encoder,
+                        pagePrintGateway = printGateway,
                         // Deterministic: the encode runs inline instead of on a real thread pool.
                         exportDispatcher = Dispatchers.Unconfined,
                     )
@@ -308,6 +336,7 @@ class NotePageExportTest {
             .assertExists()
         composeRule.onNodeWithTag("editor_export_page_png").assertExists()
         composeRule.onNodeWithTag("editor_export_page_pdf").assertExists()
+        composeRule.onNodeWithTag("editor_export_page_print").assertExists()
 
         composeRule.onNodeWithTag("editor_export_page_cancel").performClick()
         composeRule.waitForIdle()
@@ -506,6 +535,104 @@ class NotePageExportTest {
         assertEquals("a locked vault must not encode the page", 0, encoder.pngCalls)
         assertEquals("a locked vault must not write the copy", 0, gateway.writeCalls)
         assertNotice(R.string.editor_export_page_locked)
+    }
+
+    // =========================================================================
+    // System print (increment 26)
+    // =========================================================================
+
+    private fun waitForPrint(gateway: FakePagePrintGateway) {
+        composeRule.waitUntil(5_000) { gateway.printCalls >= 1 }
+    }
+
+    @Test
+    fun `print opens the system dialog with the encoded pdf once and shows no notice`() {
+        val capture = FakePageCapture()
+        val encoder = FakePageEncoder()
+        val printGateway = FakePagePrintGateway()
+        seed()
+        showEditor(capture = capture, encoder = encoder, printGateway = printGateway)
+
+        openExportWarning()
+        pickFormat("editor_export_page_print")
+        waitForPrint(printGateway)
+
+        assertEquals(listOf(NOTE_PAGE_PRINT_JOB_NAME), printGateway.jobNames)
+        assertEquals(1, printGateway.printCalls)
+        assertEquals(1, encoder.pdfCalls)
+        assertEquals(0, encoder.pngCalls)
+        assertArrayEquals(PDF_BYTES, printGateway.printedBytes.single())
+        assertTrue("the captured raster must be recycled", capture.lastBitmap!!.isRecycled)
+        // The gateway owns the copy it writes asynchronously; the flow zeroes its own array.
+        assertTrue(printGateway.lastReference!!.all { it == 0.toByte() })
+        // No success notice: the system print dialog itself is the visible outcome.
+        composeRule.onNodeWithTag("editor_export_page_notice").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failed print launch shows the print failed notice`() {
+        val printGateway = FakePagePrintGateway().apply { result = false }
+        seed()
+        showEditor(printGateway = printGateway)
+
+        openExportWarning()
+        pickFormat("editor_export_page_print")
+        waitForPrint(printGateway)
+
+        assertEquals(1, printGateway.printCalls)
+        assertNotice(R.string.editor_export_page_print_failed)
+    }
+
+    @Test
+    fun `a capture failure for print shows the print failed notice and never prints`() {
+        val capture = FakePageCapture().apply { fail = true }
+        val printGateway = FakePagePrintGateway()
+        seed()
+        showEditor(capture = capture, printGateway = printGateway)
+
+        openExportWarning()
+        pickFormat("editor_export_page_print")
+        composeRule.waitForIdle()
+
+        assertEquals(1, capture.captureCalls)
+        assertEquals(0, printGateway.printCalls)
+        assertNotice(R.string.editor_export_page_print_failed)
+    }
+
+    @Test
+    fun `a lock while flattening for print discards the pdf and never prints`() {
+        val capture = FakePageCapture()
+        val encoder = FakePageEncoder().apply {
+            beforeEncode = { repository.setStatus(VaultStatus.LOCKED) }
+        }
+        val printGateway = FakePagePrintGateway()
+        seed()
+        showEditor(capture = capture, encoder = encoder, printGateway = printGateway)
+
+        openExportWarning()
+        pickFormat("editor_export_page_print")
+        composeRule.waitForIdle()
+
+        assertEquals(1, encoder.pdfCalls)
+        assertEquals("a locked vault must not print", 0, printGateway.printCalls)
+        assertTrue(capture.lastBitmap!!.isRecycled)
+        assertNotice(R.string.editor_export_page_locked)
+    }
+
+    @Test
+    fun `print creates no attachment and no vault save`() {
+        val printGateway = FakePagePrintGateway()
+        seed()
+        showEditor(printGateway = printGateway)
+
+        openExportWarning()
+        pickFormat("editor_export_page_print")
+        waitForPrint(printGateway)
+
+        val item = repository.itemById(NOTE_ID)
+        assertNotNull(item)
+        assertTrue("printing must not create an attachment", item!!.attachments.isEmpty())
+        assertEquals("printing must not write the vault", 0, repository.saveCount)
     }
 
     // =========================================================================

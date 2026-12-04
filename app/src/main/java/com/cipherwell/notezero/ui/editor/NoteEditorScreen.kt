@@ -1,5 +1,6 @@
 package com.cipherwell.notezero.ui.editor
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
 import com.cipherwell.notezero.R
@@ -140,6 +141,8 @@ fun NoteEditorScreen(
     pageExportGateway: NotePageExportGateway = rememberSafNotePageExportGateway(repository),
     /** Flattened page encoder; tests inject a fake (Robolectric has no native PDF encoder). */
     pageEncoder: NotePageEncoder = remember { AndroidNotePageEncoder() },
+    /** System print dialog seam for the page export; tests inject a fake. */
+    pagePrintGateway: NotePagePrintGateway = rememberSystemNotePagePrintGateway(repository),
     /** Dispatcher for the page encode; capture itself must paint the view on the main thread. */
     exportDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
@@ -297,6 +300,29 @@ fun NoteEditorScreen(
         }
     }
 
+    /**
+     * Captures the tracked page viewport (paper + rendered text + ink, exactly as displayed —
+     * Draw includes the current zoom/pan) into memory. Returns null and sets [failureOutcome]
+     * when the view cannot be rasterised, so every caller fails closed.
+     */
+    fun capturePageBitmap(failureOutcome: NotePageExportOutcome): Bitmap? {
+        // Capture happens before the picker/dialog: this bitmap is the page exactly as shown;
+        // long notes are a viewport, not stitched.
+        val bitmap = try {
+            pageCapture.capture(rootView, Rect(pageCrop))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            bitmap?.let { runCatching { it.recycle() } }
+            exportNotice = failureOutcome
+            return null
+        }
+        return bitmap
+    }
+
     /** Warning confirmed with a format: capture the page viewport, then open the SAF picker. */
     fun startPageExport(format: NotePageExportFormat) {
         exportWarningOpen = false
@@ -310,20 +336,7 @@ fun NoteEditorScreen(
             exportNotice = NotePageExportOutcome.FAILED
             return
         }
-        // Capture happens here, before the picker: the bitmap is the page exactly as shown
-        // (in Draw that includes the current zoom/pan; long notes are a viewport, not stitched).
-        val bitmap = try {
-            pageCapture.capture(rootView, Rect(pageCrop))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Throwable) {
-            null
-        }
-        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            bitmap?.let { runCatching { it.recycle() } }
-            exportNotice = NotePageExportOutcome.FAILED
-            return
-        }
+        val bitmap = capturePageBitmap(NotePageExportOutcome.FAILED) ?: return
         val pending = PendingNotePageExport(format, bitmap)
         pendingExport = pending
         val name = notePageExportName(viewModel.state.value.title, format)
@@ -339,6 +352,71 @@ fun NoteEditorScreen(
             // No SAF handler / launcher failure: no destination, nothing written.
             discardPending(pending)
             exportNotice = NotePageExportOutcome.FAILED
+        }
+    }
+
+    /**
+     * Warning confirmed with Print: flatten the captured page to one A4 PDF in memory, then hand
+     * it to the system print dialog (an explicit, user-triggered plaintext egress). The bytes are
+     * zeroed as soon as the gateway has accepted them; the gateway owns its own copy for the
+     * asynchronous print write. A lock before launch discards everything and prints nothing.
+     */
+    fun startPagePrint() {
+        exportWarningOpen = false
+        exportNotice = null
+        if (!canExportPageNow()) {
+            exportNotice = NotePageExportOutcome.LOCKED
+            return
+        }
+        if (pendingExport != null) {
+            // One page export at a time: a second request fails closed instead of mixing rasters.
+            exportNotice = NotePageExportOutcome.PRINT_FAILED
+            return
+        }
+        val bitmap = capturePageBitmap(NotePageExportOutcome.PRINT_FAILED) ?: return
+        val pending = PendingNotePageExport(NotePageExportFormat.PDF, bitmap)
+        pendingExport = pending
+        scope.launch {
+            if (!canExportPageNow()) {
+                discardPending(pending)
+                exportNotice = NotePageExportOutcome.LOCKED
+                return@launch
+            }
+            exportEncoding = true
+            val bytes = try {
+                // Printing always flattens to one A4 PDF page (the print document format).
+                withContext(exportDispatcher) { pageEncoder.encodePdf(pending.bitmap) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            } finally {
+                exportEncoding = false
+            }
+            // The flat page is in memory: release the captured raster before the print dialog.
+            discardPending(pending)
+            if (bytes == null || bytes.isEmpty()) {
+                exportNotice = NotePageExportOutcome.PRINT_FAILED
+                return@launch
+            }
+            if (!canExportPageNow()) {
+                bytes.fill(0)
+                exportNotice = NotePageExportOutcome.LOCKED
+                return@launch
+            }
+            val launched = try {
+                // The gateway copies the bytes before returning; print() may write them later.
+                pagePrintGateway.print(NOTE_PAGE_PRINT_JOB_NAME, bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            } finally {
+                bytes.fill(0)
+            }
+            if (!launched) {
+                exportNotice = NotePageExportOutcome.PRINT_FAILED
+            }
         }
     }
 
@@ -584,7 +662,8 @@ fun NoteEditorScreen(
                     text = stringResource(notePageExportNoticeRes(notice)),
                     style = NoteZeroType.Caption,
                     color = if (notice == NotePageExportOutcome.FAILED ||
-                        notice == NotePageExportOutcome.LOCKED
+                        notice == NotePageExportOutcome.LOCKED ||
+                        notice == NotePageExportOutcome.PRINT_FAILED
                     ) {
                         LocalNoteZeroColors.current.dangerText
                     } else {
@@ -1093,6 +1172,7 @@ fun NoteEditorScreen(
         NotePageExportWarningDialog(
             onPng = { startPageExport(NotePageExportFormat.PNG) },
             onPdf = { startPageExport(NotePageExportFormat.PDF) },
+            onPrint = { startPagePrint() },
             onDismiss = { exportWarningOpen = false },
         )
     }

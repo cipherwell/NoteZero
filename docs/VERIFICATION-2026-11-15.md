@@ -1495,3 +1495,46 @@ and `NoteEditorScreen`.
 - Export is a **single viewport**, not the full note/paged document; long notes are not stitched.
 - PrintManager/print intent is not wired; PDF can be printed from any PDF viewer.
 - Fixed page geometry/no-reflow anchoring remains the next structural step.
+
+---
+
+## 31. Increment 26 — system Print for the ink-inclusive note page (2026-12-03)
+
+Scope: close the export/print pair for the current note page. Contract addendum:
+`docs/CONTRACTS-PHASE20.md`; implementation: `NotePageExport.kt` print gateway + editor flow.
+
+### 31.1 Implementation
+
+| Check | Result |
+|---|---|
+| UI | Page-export warning now offers **PNG / PDF / Print** (tag `editor_export_page_print`); same explicit UNENCRYPTED warning and Cancel |
+| Print gateway | injectable `NotePagePrintGateway.print(jobName, pdfBytes): Boolean`; production `PrintManager` + one-page `PrintDocumentAdapter` writes the supplied PDF bytes directly to the print destination file descriptor — **no app cache/sidecar file** |
+| Metadata | generic job/document name `NoteZero page`; no note title/body/ink in print metadata; A4 PrintAttributes |
+| Lifecycle | capture/encode one A4 PDF in memory off main; bytes zeroed after gateway copies; lock re-checked before capture and after encode; external-activity bracket ends on adapter finish or launch failure; failures show `editor_export_page_print_failed`, lock shows existing locked notice; no new permission |
+| Tests | +5 Robolectric print-flow tests (Print button, exact PDF bytes passed once with generic name, failure/lock, no cache/attachment); full **1566 unit / 0 failures / 126 classes**; **43/43 instrumented** |
+
+### 31.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Warning | Export page warning showed **PNG / PDF / Print** |
+| Print | choosing Print opened the **Android system print dialog**: “Select a printer”, A4, page preview **1/1**, with the note content rendered (`68-note-page-print-dialog`) |
+| Back/cancel | Back closed the print UI and returned to the editor; no crash in logcat |
+| Cache | no print/PDF file was created in app data; the only output path is the system print service |
+
+### 31.3 Security/release
+
+| Check | Result |
+|---|---|
+| Offline/token | offline guard OK; token lint clean |
+| Permissions/deps | none added; only `USE_BIOMETRIC` |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `25c0cc8eba692cd88f4c93d694c04904baada0819e41e9efc70b531a64ea314b` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `3b3a9cc622c3948e8f3a259107d274ff9583fbc880ee904876995c84730a5066` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 31.4 Residual
+
+- Export/print covers the **current viewport/page view**, not the full long note; no stitching.
+- Full-note/paged export and print remain queued with fixed page geometry.
+- Native PrintDocumentAdapter/print-service interop is device-only coverage; Robolectric tests
+  inject the print gateway.

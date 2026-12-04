@@ -1,6 +1,7 @@
 package com.cipherwell.notezero.ui.editor
 
 import android.content.ContentResolver
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,11 +10,18 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -33,6 +41,7 @@ import com.cipherwell.notezero.data.NoteRepository
 import com.cipherwell.notezero.ui.theme.NoteZeroSpacing
 import com.cipherwell.notezero.ui.theme.NoteZeroType
 import java.io.ByteArrayOutputStream
+import java.io.FileOutputStream
 import kotlin.math.min
 
 /**
@@ -48,6 +57,11 @@ import kotlin.math.min
  *
  * Capture is a **viewport** capture: long notes are not stitched and, in Draw mode, the current
  * zoom/pan is included exactly as displayed. Full-note/paged export is explicitly out of scope.
+ *
+ * Increment 26 adds system **Print** to the same warning: the captured page is flattened to the
+ * same one-page A4 PDF and handed to the platform print service through an injectable
+ * [NotePagePrintGateway]. No new permission, no cache/sidecar: the adapter writes the supplied
+ * bytes straight to the print destination. The job name is generic so no note metadata leaks.
  */
 
 /** Flattened page format offered by the export warning. The MIME type is what SAF receives. */
@@ -64,6 +78,9 @@ internal enum class NotePageExportOutcome {
 
     /** The vault locked / the note left the index before the page could be written. */
     LOCKED,
+
+    /** The system print dialog could not be opened (capture/encode/launch failure). */
+    PRINT_FAILED,
 }
 
 /** Maps an outcome to its user-facing (content-free) string resource. */
@@ -73,6 +90,7 @@ internal fun notePageExportNoticeRes(outcome: NotePageExportOutcome): Int = when
     NotePageExportOutcome.CANCELLED -> R.string.editor_export_page_cancelled
     NotePageExportOutcome.FAILED -> R.string.editor_export_page_failed
     NotePageExportOutcome.LOCKED -> R.string.editor_export_page_locked
+    NotePageExportOutcome.PRINT_FAILED -> R.string.editor_export_page_print_failed
 }
 
 /**
@@ -237,6 +255,114 @@ internal fun rememberSafNotePageExportGateway(repository: NoteRepository): NoteP
     }
 }
 
+/** Generic print-job name: never the note title/body/ink (no content metadata to print services). */
+internal const val NOTE_PAGE_PRINT_JOB_NAME: String = "NoteZero page"
+
+/**
+ * Seam between the page-export flow and the Android system print dialog.
+ *
+ * [print] is handed the flattened one-page A4 PDF bytes exactly once and opens the system print
+ * UI for them. Production copies the array because the framework writes the document
+ * asynchronously after [print] returns (the caller zeroes its own array immediately); the copy is
+ * zeroed when the print job finishes. Returns false when the print service/dialog is unavailable
+ * or the launch throws — never throws.
+ *
+ * Tests inject a fake so the print path is assertable without a system print dialog.
+ */
+interface NotePagePrintGateway {
+
+    /** Opens the system print dialog for [jobName] with [pdfBytes]; false when unavailable. */
+    fun print(jobName: String, pdfBytes: ByteArray): Boolean
+}
+
+/**
+ * Production gateways: `PrintManager` + a one-page [PrintDocumentAdapter] that writes the
+ * supplied PDF bytes straight to the destination `ParcelFileDescriptor` — no app cache, temp
+ * file or sidecar is created, and no new permission is needed.
+ *
+ * The system print UI is a separate activity, so it is bracketed with
+ * [NoteRepository.beginExternalActivity] / [NoteRepository.endExternalActivity] like the SAF
+ * flows; the bracket is settled in the adapter's `onFinish()` (cancel included) or when the
+ * launch fails. The adapter holds a private copy of the bytes and zeroes it in `onFinish`; the
+ * job name is the generic [NOTE_PAGE_PRINT_JOB_NAME], never the note title.
+ */
+@Composable
+internal fun rememberSystemNotePagePrintGateway(repository: NoteRepository): NotePagePrintGateway {
+    val context = LocalContext.current
+    return remember(context, repository) {
+        object : NotePagePrintGateway {
+            override fun print(jobName: String, pdfBytes: ByteArray): Boolean {
+                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                    ?: return false
+                // The framework writes the document after print() returns, so the adapter owns a
+                // private copy; the caller may zero its array right away.
+                val ownedBytes = pdfBytes.copyOf()
+                var settled = false
+                fun settle() {
+                    if (settled) return
+                    settled = true
+                    ownedBytes.fill(0)
+                    repository.endExternalActivity()
+                }
+                val adapter = object : PrintDocumentAdapter() {
+                    override fun onLayout(
+                        oldAttributes: PrintAttributes?,
+                        newAttributes: PrintAttributes,
+                        cancellationSignal: CancellationSignal?,
+                        callback: LayoutResultCallback,
+                        extras: Bundle?,
+                    ) {
+                        callback.onLayoutFinished(
+                            PrintDocumentInfo.Builder(jobName)
+                                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                                .setPageCount(1)
+                                .build(),
+                            true,
+                        )
+                    }
+
+                    override fun onWrite(
+                        pages: Array<out PageRange>?,
+                        destination: ParcelFileDescriptor,
+                        cancellationSignal: CancellationSignal?,
+                        callback: WriteResultCallback,
+                    ) {
+                        try {
+                            // Write the in-memory PDF straight into the print destination.
+                            FileOutputStream(destination.fileDescriptor).use { output ->
+                                output.write(ownedBytes)
+                            }
+                            callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                        } catch (_: Throwable) {
+                            settle()
+                            callback.onWriteFailed(null)
+                        }
+                    }
+
+                    override fun onFinish() {
+                        settle()
+                        super.onFinish()
+                    }
+                }
+                repository.beginExternalActivity()
+                return try {
+                    printManager.print(
+                        jobName,
+                        adapter,
+                        PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                            .build(),
+                    )
+                    true
+                } catch (_: Throwable) {
+                    settle()
+                    false
+                }
+            }
+        }
+    }
+}
+
 /**
  * Encodes a captured page bitmap into the flattened export bytes. Implementations must be pure
  * and in-memory (no `Context`, cache or file) and never throw; they run off the main thread.
@@ -364,12 +490,14 @@ internal class PendingNotePageExport(
 
 /**
  * The explicit "this writes an UNENCRYPTED flattened page outside the vault" gate. Shown before
- * every export: PNG/PDF choose the format, Cancel (and Back) write nothing.
+ * every export: PNG/PDF choose a file format, Print hands the flattened page to the system print
+ * service, Cancel (and Back) write nothing.
  */
 @Composable
 internal fun NotePageExportWarningDialog(
     onPng: () -> Unit,
     onPdf: () -> Unit,
+    onPrint: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -388,7 +516,9 @@ internal fun NotePageExportWarningDialog(
             )
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(NoteZeroSpacing.xs)) {
+            // Three explicit choices, stacked so all three labels stay readable: PNG/PDF save a
+            // file, Print hands the same flattened page to the system print service.
+            Column {
                 TextButton(
                     onClick = onPng,
                     modifier = Modifier
@@ -401,6 +531,12 @@ internal fun NotePageExportWarningDialog(
                         .heightIn(min = NoteZeroSpacing.minTarget)
                         .testTag("editor_export_page_pdf"),
                 ) { Text(stringResource(R.string.editor_export_page_pdf), style = NoteZeroType.Callout) }
+                TextButton(
+                    onClick = onPrint,
+                    modifier = Modifier
+                        .heightIn(min = NoteZeroSpacing.minTarget)
+                        .testTag("editor_export_page_print"),
+                ) { Text(stringResource(R.string.editor_export_page_print), style = NoteZeroType.Callout) }
             }
         },
         dismissButton = {

@@ -3,6 +3,26 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — system Print for ink-inclusive note page (2026-12-03, increment 26)
+
+### Added
+- **Print** option in the existing page-export warning: captures/encodes the current rendered page
+  to a one-page A4 PDF **in memory**, then opens the Android system print dialog through an
+  injectable `NotePagePrintGateway`. Production uses `PrintManager` + `PrintDocumentAdapter`
+  writing bytes directly to the print destination — no app cache/sidecar file. Generic job name
+  “NoteZero page” (no note title/content metadata). External-activity bracket; lock/failure
+  discard bytes; failure notice `editor_export_page_print_failed`; no new permission.
+- Tests: fake print gateway; Print warning action; exact A4 PDF bytes passed once; cancel/failure/
+  lock paths; no attachment/cache. Full **1566 unit / 0 failures / 126 classes**; **43/43
+  instrumented**.
+- Docs: README/ROADMAP/TESTING/STRINGS/NOTABILITY-PIVOT/fastlane, CONTRACTS-PHASE20 addendum,
+  VERIFICATION §31, screenshot 68.
+
+### Verified (measured)
+- Emulator: Export page → Print opened the system print dialog with an A4 1/1 preview of the note;
+  Back returned to the editor with no crash. Portable print service/adapter remains the
+  device-only coverage.
+
 ## [Unreleased] — ink-inclusive note page export (2026-12-03, increment 25)
 
 ### Added

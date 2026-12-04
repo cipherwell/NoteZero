@@ -21,7 +21,9 @@ Pivot increments:
   the same gesture scrolls.
 - **Increment 25 (shipped):** explicit-unencrypted **current-page PNG/PDF export including ink and
   paper**; edit mode exports the rendered preview; viewport capture, no plaintext cache.
-- **Next:** full-note/paged export/print; fixed page geometry that keeps ink stable when typed
+- **Increment 26 (shipped):** **system Print** of the current page via an in-memory A4 PDF print
+  adapter (generic job name, no cache/sidecar).
+- **Next:** full-note/paged export and print; fixed page geometry that keeps ink stable when typed
   content reflows; lasso select/move/recolour; audio recording encrypted to notes; imported PDFs
   as note pages; offline handwriting search/OCR; accessibility.
 

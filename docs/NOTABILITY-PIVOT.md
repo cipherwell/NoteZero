@@ -59,7 +59,8 @@ Sources (studied 2026-12-02):
    two-finger vertical scrolling while the pen remains active. *Increment 23:* zoom controls
    (100–300%), viewport Pan and Fit reset; drawing while zoomed still writes normalised ink.
    *Increment 24:* pinch-to-zoom and two-finger pan directly on the page. *Increment 25:* explicit
-   unencrypted current-page PNG/PDF export including ink/paper (viewport capture). Remaining:
+   unencrypted current-page PNG/PDF export including ink/paper (viewport capture). *Increment 26:*
+   system Print of that page via an in-memory A4 print adapter (generic job name). Remaining:
    full-note/paged export/print and fixed page geometry/no-reflow anchoring.
 2. **Toolbox depth** — lasso selection/move/recolour, straight-line/ruler/shape previews, pressure
    curves, per-note ink defaults, note covers/templates.

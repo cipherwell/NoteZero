@@ -6,7 +6,7 @@
 underneath.** No account. No cloud. No network permission. Your notes never leave the device
 except through your own encrypted backup or an explicit unencrypted export you confirm.
 
-> Status: **note-first pivot (increment 25)** — 2026-12-03.
+> Status: **note-first pivot (increment 26)** — 2026-12-03.
 > NoteZero is now built around **one note canvas**, inspired by Notability's interaction model
 > but fully local and encrypted: typed Markdown notes now carry an **encrypted vector ink layer
 > drawn directly over the note** — pen, highlighter, eraser, lasso and shapes — with undo/redo,
@@ -16,7 +16,7 @@ except through your own encrypted backup or an explicit unencrypted export you c
 > creation were removed. Imported PDFs/EPUBs and existing legacy drawings remain readable,
 > annotatable and exportable.
 >
-> Builds are green: **1561 unit tests / 0 failures / 126 classes** and **43/43 instrumented
+> Builds are green: **1566 unit tests / 0 failures / 126 classes** and **43/43 instrumented
 > tests** (including the new note-ink E2E flow); signed **APK + AAB releases are byte-for-byte
 > reproducible**. Product research, deliberate differences and the next note-first phases are in
 > [docs/NOTABILITY-PIVOT.md](docs/NOTABILITY-PIVOT.md); contracts in
@@ -48,9 +48,11 @@ except through your own encrypted backup or an explicit unencrypted export you c
   choice is part of the encrypted ink document and survives leave/reopen. **One finger draws,
   two fingers scroll or pinch**; **Zoom out/100%/Zoom in** also scale the page (100–300%) and
   **Pan** drags the enlarged view (Pan remains the one-finger non-drawing mode).
-- **Page export**: overflow → **Export page**, explicit unencrypted warning, then **PNG** or
-  **PDF** of the current rendered page view with ink/paper. Edit mode switches to the rendered
-  preview first; the export is a viewport capture (long notes are not stitched).
+- **Page export/print**: overflow → **Export page**, explicit unencrypted warning, then **PNG**,
+  **PDF** or **Print** of the current rendered page view with ink/paper. Edit mode switches to the
+  rendered preview first; the export is a viewport capture (long notes are not stitched). Printing
+  goes through the Android system print dialog with a generic "NoteZero page" job name and no app
+  cache file.
 - **Measured device QA**: created a note, selected Grid, typed Markdown, drew a pen stroke over
   the text, switched to Pan and scrolled, left and reopened — grid, ink and text all restored;
   Attachments stayed **No attachments**; no plaintext ink/cache file. Exported the inked page:

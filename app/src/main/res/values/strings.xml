@@ -785,4 +785,7 @@
     <string name="editor_export_page_locked">Vault locked; the exported page was discarded.</string>
     <string name="editor_export_page_cancelled">Export cancelled.</string>
 
+    <string name="editor_export_page_print">Print</string>
+    <string name="editor_export_page_print_failed">Could not open printing.</string>
+
 </resources>
