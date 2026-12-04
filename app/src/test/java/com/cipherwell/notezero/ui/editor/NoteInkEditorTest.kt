@@ -15,9 +15,13 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cipherwell.notezero.model.Item
 import com.cipherwell.notezero.model.ItemKind
+import com.cipherwell.notezero.model.SketchDocument
 import com.cipherwell.notezero.model.SketchInk
 import com.cipherwell.notezero.model.SketchInkKind
+import com.cipherwell.notezero.model.SketchPoint
 import com.cipherwell.notezero.model.SketchShapeKind
+import com.cipherwell.notezero.model.SketchStroke
+import com.cipherwell.notezero.model.SketchWidth
 import com.cipherwell.notezero.ui.notes.FakeNoteRepository
 import com.cipherwell.notezero.ui.theme.NoteZeroTheme
 import org.junit.Assert.assertEquals
@@ -35,9 +39,9 @@ import org.robolectric.annotation.Config
  * over the rendered note paper, pen/highlighter/shape gestures, undo/redo/clear, Back
  * layering, and the encrypted `Item.sketch` persistence contract (never a PNG attachment).
  *
- * Display defaults only (`@Config(sdk=[34])`, no qualifiers) and no sleeps: touch input is
- * injected through the Compose test rule, the ViewModel autosave is pumped through
- * `rememberCoroutineScope`, and every wait is a bounded `waitUntil` on a visible outcome.
+ * Display defaults (`@Config(sdk=[34])`) except the selection-handle tests, which use a taller
+ * phone display so the whole page-top selection box and its handles are on screen; no sleeps:
+ * touch input is injected through the Compose test rule and every wait is bounded.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -60,6 +64,7 @@ class NoteInkEditorTest {
         title: String = "Note",
         dark: Boolean = true,
         fontScale: Float = 1f,
+        sketch: SketchDocument? = null,
     ) {
         repository.setItems(
             listOf(
@@ -70,6 +75,7 @@ class NoteInkEditorTest {
                     body = body,
                     createdAt = 1_000L,
                     updatedAt = 1_000L,
+                    sketch = sketch,
                 ),
             ),
         )
@@ -179,6 +185,49 @@ class NoteInkEditorTest {
         drawTwoStrokes()
         clickTag("sketch_tool_lasso")
         inkLasso(left = 5f, top = 2f, right = 140f, bottom = 45f)
+    }
+
+    /** Seeded mid-page ink used by the resize/rotate handle tests (page fractions). */
+    private fun handleSketch(): SketchDocument = SketchDocument(
+        strokes = listOf(
+            SketchStroke(
+                points = listOf(SketchPoint(0.2f, 0.1f), SketchPoint(0.45f, 0.2f)),
+                ink = SketchInk.BLACK,
+                width = SketchWidth.MEDIUM,
+            ),
+            SketchStroke(
+                points = listOf(SketchPoint(0.7f, 0.1f), SketchPoint(0.9f, 0.2f)),
+                ink = SketchInk.RED,
+                width = SketchWidth.THIN,
+            ),
+        ),
+    )
+
+    /** Full page-box size in pixels (the ink layer is the whole 1200dp page box). */
+    private fun pageSize(): Pair<Float, Float> {
+        val node = composeRule.onNodeWithTag("editor_ink_layer").fetchSemanticsNode()
+        return node.size.width.toFloat() to node.size.height.toFloat()
+    }
+
+    /** Lasso in page-fraction coordinates, converted with the full page box size. */
+    private fun pageLasso(left: Float, top: Float, right: Float, bottom: Float) {
+        val (w, h) = pageSize()
+        inkLasso(left = left * w, top = top * h, right = right * w, bottom = bottom * h)
+    }
+
+    /** Drag in page-fraction coordinates, converted with the full page box size. */
+    private fun pageDrag(fromX: Float, fromY: Float, toX: Float, toY: Float) {
+        val (w, h) = pageSize()
+        inkDrag(Offset(fromX * w, fromY * h), Offset(toX * w, toY * h))
+    }
+
+    /** Opens the editor on the seeded handle sketch and lasso-selects only the top-left stroke. */
+    private fun openHandleSelection() {
+        openEditor(body = "", sketch = handleSketch())
+        enterDrawMode()
+        clickTag("sketch_tool_lasso")
+        pageLasso(left = 0.1f, top = 0.05f, right = 0.55f, bottom = 0.3f)
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
     }
 
     @Test
@@ -661,13 +710,99 @@ class NoteInkEditorTest {
         // The selection action row shrinks the Robolectric Draw viewport to a few pixels, so the
         // drag origin must stay in the visible top strip of the page box.
         inkDrag(from = Offset(40f, 8f), to = Offset(100f, 12f))
-        // The moved box now covers x≈0.24..0.48; start inside it (but outside the old box).
-        inkDrag(from = Offset(120f, 8f), to = Offset(180f, 12f))
+        // The moved box now covers x≈0.24..0.48; start inside it, away from the corner/rotate
+        // handles (which take gesture priority over moving).
+        inkDrag(from = Offset(135f, 8f), to = Offset(195f, 12f))
 
         composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
         leaveEditor()
         val firstX = storedSketch()!!.strokes.first().points.first().x
         assertTrue("both drags must move the same selection; x=$firstX", firstX > 0.4f)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp")
+    fun `dragging a corner handle scales the selection in one undo step`() {
+        openHandleSelection()
+
+        // Padded box of the top-left stroke: x 0.188..0.462, y 0.088..0.212; raw centre (0.325, 0.15).
+        // Dragging the bottom-right corner twice as far from the centre applies a 2x scale.
+        pageDrag(fromX = 0.462f, fromY = 0.212f, toX = 0.599f, toY = 0.274f)
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        leaveEditor()
+        val stored = storedSketch()!!
+        assertEquals(2, stored.strokes.size)
+        val scaled = stored.strokes[0].points
+        assertEquals(0.075f, scaled[0].x, 0.01f)
+        assertEquals(0.05f, scaled[0].y, 0.01f)
+        assertEquals(0.575f, scaled[1].x, 0.01f)
+        assertEquals(0.25f, scaled[1].y, 0.01f)
+        assertEquals("unselected ink must not scale", handleSketch().strokes[1], stored.strokes[1])
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp")
+    fun `undo after scaling restores the selection geometry`() {
+        openHandleSelection()
+
+        pageDrag(fromX = 0.462f, fromY = 0.212f, toX = 0.599f, toY = 0.274f)
+        clickTag("editor_ink_undo")
+
+        leaveEditor()
+        assertEquals(
+            "one undo must restore the pre-scale document",
+            handleSketch(),
+            storedSketch(),
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp")
+    fun `dragging the rotate handle rotates the selection in one undo step`() {
+        openHandleSelection()
+
+        val (w, h) = pageSize()
+        val density = h / 1200f
+        val pivotX = 0.325f * w
+        val pivotY = 0.15f * h
+        val boxTopPx = 0.088f * h
+        val rotateX = 0.325f * w
+        val rotateY = (boxTopPx - 22f * density).coerceAtLeast(0f)
+        // Rotate the handle vector +90 degrees about the selection centre.
+        val dx = rotateX - pivotX
+        val dy = rotateY - pivotY
+        inkDrag(Offset(rotateX, rotateY), Offset(pivotX - dy, pivotY + dx))
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        leaveEditor()
+        val stored = storedSketch()!!
+        val rotated = stored.strokes[0].points
+        assertEquals(0.375f, rotated[0].x, 0.01f)
+        assertEquals(0.025f, rotated[0].y, 0.01f)
+        assertEquals(0.275f, rotated[1].x, 0.01f)
+        assertEquals(0.275f, rotated[1].y, 0.01f)
+        assertEquals("unselected ink must not rotate", handleSketch().strokes[1], stored.strokes[1])
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp")
+    fun `undo after rotating restores the selection geometry`() {
+        openHandleSelection()
+
+        val (w, h) = pageSize()
+        val density = h / 1200f
+        val pivotX = 0.325f * w
+        val pivotY = 0.15f * h
+        val rotateX = 0.325f * w
+        val rotateY = (0.088f * h - 22f * density).coerceAtLeast(0f)
+        val dx = rotateX - pivotX
+        val dy = rotateY - pivotY
+        inkDrag(Offset(rotateX, rotateY), Offset(pivotX - dy, pivotY + dx))
+
+        clickTag("editor_ink_undo")
+        leaveEditor()
+        assertEquals(handleSketch(), storedSketch())
     }
 
 }

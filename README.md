@@ -6,7 +6,7 @@
 underneath.** No account. No cloud. No network permission. Your notes never leave the device
 except through your own encrypted backup or an explicit unencrypted export you confirm.
 
-> Status: **v0.2.3 ink selection editing (increment 29)** — 2026-12-04.
+> Status: **v0.2.4 ink selection transforms (increment 30)** — 2026-12-04.
 > NoteZero is now built around **one note canvas**, inspired by Notability's interaction model
 > but fully local and encrypted: typed Markdown notes now carry an **encrypted vector ink layer
 > drawn directly over the note** — pen, highlighter, eraser, lasso and shapes — with undo/redo,
@@ -16,7 +16,7 @@ except through your own encrypted backup or an explicit unencrypted export you c
 > creation were removed. Imported PDFs/EPUBs and existing legacy drawings remain readable,
 > annotatable and exportable.
 >
-> Builds are green: **1627 unit tests / 0 failures / 130 classes** and **43/43 instrumented
+> Builds are green: **1638 unit tests / 0 failures / 130 classes** and **43/43 instrumented
 > tests** (including the new note-ink E2E flow); signed **APK + AAB releases are byte-for-byte
 > reproducible**. Product research, deliberate differences and the next note-first phases are in
 > [docs/NOTABILITY-PIVOT.md](docs/NOTABILITY-PIVOT.md); contracts in

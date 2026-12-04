@@ -64,7 +64,8 @@ Sources (studied 2026-12-02):
    whole-note scroll-stitched PNG and multi-page A4 PDF/print with restored scroll/zoom.
    *Increment 28:* lasso selection with recolour/delete and undo (selection is transient).
    *Increment 29:* drag selected ink to move (live preview/single undo) and duplicate selection.
-   Remaining: fixed page geometry/no-reflow, resize/rotate handles.
+   *Increment 30:* resize via corner handles and rotate via handle with live preview/one undo.
+   Remaining: fixed page geometry/no-reflow; multi-page selection.
 2. **Toolbox depth** — lasso selection/move/recolour, straight-line/ruler/shape previews, pressure
    curves, per-note ink defaults, note covers/templates.
 3. **Media and audio** — encrypted image/scan insertion, audio recording + playback pinned to

@@ -10,6 +10,7 @@ import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.model.SketchWidth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -295,6 +296,129 @@ class SketchSelectionTest {
         val noSelection = SketchEditorState(document = document())
         assertSame(noSelection, noSelection.duplicateSelection())
         assertSame(editor, editor.duplicateSelection(Float.NaN, 0.02f))
+    }
+
+
+    @Test
+    fun `scale selection transforms selected ink around its centre and preserves indices`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+
+        // Raw selection bounds span x 0.2..0.55 and y 0.2..0.55, so the centre is (0.375, 0.375).
+        val scaled = editor.scaleSelection(2f)
+
+        assertEquals(1, scaled.undoStack.size)
+        assertEquals(editor.selectedStrokes, scaled.selectedStrokes)
+        assertEquals(editor.selectedShapes, scaled.selectedShapes)
+        assertEquals(0.025f, scaled.document.strokes[0].points.first().x, 1e-5f)
+        assertEquals(0.025f, scaled.document.strokes[0].points.first().y, 1e-5f)
+        assertEquals(0.425f, scaled.document.strokes[1].points.last().x, 1e-5f)
+        assertEquals("unselected ink must not scale", editor.document.strokes[2], scaled.document.strokes[2])
+        assertEquals(0.525f, scaled.document.shapes[0].start.x, 1e-5f)
+        assertEquals("the other shape is not selected", editor.document.shapes[1], scaled.document.shapes[1])
+
+        val undone = scaled.undo()
+        assertEquals(editor.document, undone.document)
+        assertFalse(undone.hasSelection)
+
+        val redone = undone.redo()
+        assertEquals(scaled.document, redone.document)
+    }
+
+    @Test
+    fun `scale selection clamps the factor and no-ops for trivial input`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+
+        val maxed = editor.scaleSelection(100f)
+        assertEquals(0f, maxed.document.strokes[0].points.first().x, 1e-5f)
+        assertEquals(0f, maxed.document.strokes[0].points.first().y, 1e-5f)
+        assertEquals(1, maxed.undoStack.size)
+        assertEquals(editor.selectionCount, maxed.selectionCount)
+
+        val shrunk = editor.scaleSelection(0.01f)
+        assertEquals(
+            "shrinking clamps to the minimum factor",
+            SketchEditorState.MIN_SELECTION_SCALE,
+            0.25f,
+            0f,
+        )
+        assertEquals(0.33125f, shrunk.document.strokes[0].points.first().x, 1e-4f)
+        assertEquals(0.33125f, shrunk.document.strokes[0].points.first().y, 1e-4f)
+
+        val noSelection = SketchEditorState(document = document())
+        assertSame(noSelection, noSelection.scaleSelection(2f))
+        assertSame(editor, editor.scaleSelection(1f))
+        assertSame(editor, editor.scaleSelection(1.0005f))
+        assertSame(editor, editor.scaleSelection(Float.NaN))
+    }
+
+    @Test
+    fun `rotate selection rotates selected ink around its centre and preserves indices`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+
+        val rotated = editor.rotateSelection(90f)
+
+        assertEquals(1, rotated.undoStack.size)
+        assertEquals(editor.selectedStrokes, rotated.selectedStrokes)
+        assertEquals(editor.selectedShapes, rotated.selectedShapes)
+        // (0.2, 0.2) about (0.375, 0.375) -> (0.55, 0.2).
+        assertEquals(0.55f, rotated.document.strokes[0].points.first().x, 1e-5f)
+        assertEquals(0.2f, rotated.document.strokes[0].points.first().y, 1e-5f)
+        assertEquals("unselected ink must not rotate", editor.document.strokes[2], rotated.document.strokes[2])
+        assertEquals(0.3f, rotated.document.shapes[0].start.x, 1e-5f)
+        assertEquals(0.45f, rotated.document.shapes[0].start.y, 1e-5f)
+
+        val undone = rotated.undo()
+        assertEquals(editor.document, undone.document)
+        val redone = undone.redo()
+        assertEquals(rotated.document, redone.document)
+    }
+
+    @Test
+    fun `rotate selection clamps to the page and no-ops for trivial input`() {
+        val wide = SketchEditorState(
+            document = SketchDocument(
+                strokes = listOf(
+                    SketchStroke(
+                        points = listOf(SketchPoint(0.05f, 0.9f), SketchPoint(0.95f, 0.9f)),
+                        ink = SketchInk.BLACK,
+                        width = SketchWidth.MEDIUM,
+                    ),
+                ),
+            ),
+        ).selectLasso(square(0f, 0.8f, 1f, 1f))
+
+        val rotated = wide.rotateSelection(90f)
+        val points = rotated.document.strokes.single().points
+        assertEquals(0.45f, points[0].y, 1e-5f)
+        assertEquals("rotated points outside the page are clamped", 1f, points[1].y, 1e-5f)
+
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+        val noSelection = SketchEditorState(document = document())
+        assertSame(noSelection, noSelection.rotateSelection(90f))
+        assertSame(editor, editor.rotateSelection(0f))
+        assertSame(editor, editor.rotateSelection(360f))
+        assertSame(editor, editor.rotateSelection(-720f))
+        assertSame(editor, editor.rotateSelection(Float.NaN))
+    }
+
+    @Test
+    fun `selection centre is the raw bounds midpoint and ignores stale indices`() {
+        val document = document()
+        assertEquals(
+            SketchPoint(0.375f, 0.375f),
+            inkSelectionCentre(document, setOf(0, 1), setOf(0)),
+        )
+        assertEquals(
+            "stale indices do not move the centre",
+            inkSelectionCentre(document, setOf(0, 1), setOf(0)),
+            inkSelectionCentre(document, setOf(0, 1, 99), setOf(0, 99)),
+        )
+        assertNull(inkSelectionCentre(document, emptySet(), emptySet()))
+        assertNull(inkSelectionCentre(document, setOf(99), setOf(99)))
     }
 
     @Test

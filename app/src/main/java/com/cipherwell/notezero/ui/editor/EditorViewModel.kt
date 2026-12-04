@@ -350,6 +350,12 @@ class EditorViewModel(
     /** Duplicates the selected ink (offset copies) and selects the copies; undoable. */
     fun duplicateInkSelection() = updateInk { it.duplicateSelection() }
 
+    /** Uniformly scales the selected ink around the selection centre; one undoable edit. */
+    fun scaleInkSelection(factor: Float) = updateInk { it.scaleSelection(factor) }
+
+    /** Rotates the selected ink around the selection centre; one undoable edit. */
+    fun rotateInkSelection(degrees: Float) = updateInk { it.rotateSelection(degrees) }
+
     fun clearInk() = updateInk { it.clearContent() }
 
     fun undoInk() = updateInk { it.undo() }

@@ -323,6 +323,53 @@ class NoteInkTest {
         assertFalse(viewModel.state.value.ink.hasSelection)
     }
 
+
+    @Test
+    fun `scaling the ink selection is one dirty undoable edit around its centre`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        viewModel.scaleInkSelection(2f)
+
+        val scaled = viewModel.state.value.ink
+        assertEquals(1, scaled.undoStack.size)
+        assertEquals(setOf(0), scaled.selectedStrokes)
+        // The stroke spans x 0.2..0.8 at y=0.5; its centre is (0.5, 0.5).
+        assertEquals(0f, scaled.document.strokes.single().points.first().x, 1e-5f)
+        assertEquals(1f, scaled.document.strokes.single().points.last().x, 1e-5f)
+        assertEquals(0.5f, scaled.document.strokes.single().points.first().y, 1e-5f)
+        assertTrue("a scale is a persisted document edit", viewModel.state.value.inkDirty)
+
+        viewModel.undoInk()
+        assertEquals(0.2f, viewModel.state.value.ink.document.strokes.single().points.first().x, 1e-5f)
+        assertFalse(viewModel.state.value.ink.hasSelection)
+    }
+
+    @Test
+    fun `rotating the ink selection is one dirty undoable edit around its centre`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        viewModel.rotateInkSelection(90f)
+
+        val rotated = viewModel.state.value.ink
+        assertEquals(1, rotated.undoStack.size)
+        assertEquals(setOf(0), rotated.selectedStrokes)
+        val points = rotated.document.strokes.single().points
+        assertEquals(0.5f, points.first().x, 1e-5f)
+        assertEquals(0.2f, points.first().y, 1e-5f)
+        assertEquals(0.5f, points.last().x, 1e-5f)
+        assertEquals(0.8f, points.last().y, 1e-5f)
+        assertTrue(viewModel.state.value.inkDirty)
+
+        viewModel.undoInk()
+        assertEquals(0.2f, viewModel.state.value.ink.document.strokes.single().points.first().x, 1e-5f)
+    }
+
     @Test
     fun `selection is transient and never persisted`() = runTest(dispatcher) {
         seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes))
@@ -604,10 +651,14 @@ class NoteInkTest {
         assertNull(inkSelectionBounds(document, emptySet(), emptySet()))
         assertNull(inkSelectionBounds(document, setOf(99), setOf(99)))
 
-        val translated = translateSelectionBounds(bounds, Offset(0.1f, -0.05f))
+        val translated = previewSelectionBounds(document, setOf(0), setOf(0)) { point ->
+            SketchPoint(point.x + 0.1f, point.y - 0.05f)
+        }!!
         assertEquals(bounds.left + 0.1f, translated.left, 0.0001f)
         assertEquals(bounds.top - 0.05f, translated.top, 0.0001f)
-        val clamped = translateSelectionBounds(bounds, Offset(0.9f, 0.9f))
+        val clamped = previewSelectionBounds(document, setOf(0), setOf(0)) { point ->
+            SketchPoint(point.x + 0.9f, point.y + 0.9f)
+        }!!
         assertEquals(1f, clamped.right, 0.0001f)
         assertEquals(1f, clamped.bottom, 0.0001f)
     }

@@ -29,6 +29,8 @@ Pivot increments:
   and undo/redo; selection is transient; studio lasso-delete unchanged.
 - **Increment 29 (shipped):** drag selected ink to **move** with live preview/single undo; **duplicate**
   selection (copies selected); no-ops at bounds.
+- **Increment 30 (shipped):** **resize** via corner handles and **rotate** via handle with live
+  preview and one undo per gesture; clamped/no-op transforms.
 - **Next:** fixed page geometry that keeps ink stable when typed content reflows; audio recording
   encrypted to notes; imported PDFs as note pages; offline handwriting search/OCR; accessibility.
 

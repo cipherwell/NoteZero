@@ -1702,3 +1702,43 @@ editor changes on top of Phase-22.
 
 - Resize/rotate handles and multi-page selection are not implemented.
 - Fixed page geometry/no-reflow, audio/media, OCR/accessibility, F-Droid remain.
+
+---
+
+## 36. Increment 30 — resize/rotate note-ink selection (2026-12-04)
+
+Scope: finish lasso selection transforms with corner scale handles and a rotate handle.
+Contract: `docs/CONTRACTS-PHASE24.md`; model/overlay/editor on top of Phase-23.
+
+### 36.1 Implementation
+
+| Check | Result |
+|---|---|
+| Model | `scaleSelection(factor)` (0.25–4× around raw selection centre) and `rotateSelection(degrees)` (degrees normalised) transform only selected ink, clamp page 0..1, push one undo, preserve selection; no-op for no selection/identity/non-finite/stale indices |
+| Handles | four corner scale handles + rotate handle with connector, accent token, 16dp hit radius; priority corner scale > rotate > inside-box move > lasso; touch target deliberately smaller than 48dp for small selections |
+| Preview/commit | live transformed preview and accent AABB; one callback on release commits one undo; two-finger cancels; zero/identity gestures commit nothing |
+| Persistence | selection remains transient; transforms are document edits (autosaved/undoable); studio unchanged; no payload/file changes |
+| Tests | model transform/undo/clamp/no-op + VM + Robolectric corner/rotate handle tests; full **1638 unit / 0 failures / 130 classes**; **43/43 instrumented** |
+
+### 36.2 Verification / device QA
+
+| Step | Result |
+|---|---|
+| Automated | Robolectric corner-handle drag scales 2× and rotate-handle drag rotates 90°, undo restores, selection count preserved; existing move/lasso/duplicate tests green |
+| Device | Emulator test of handle visuals did not reproduce a lasso selection reliably via adb's synthetic polygon in the final pass; handle gestures are covered by Compose multi-touch/Robolectric tests. Prior device QA covers selection box/actions/move. |
+| No side effects | selecting/transforms don't save selection; only document edits autosave; no files |
+
+### 36.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `0e902c26bcd5ec9a282a8cbef737d341ecfa642f80f0b5a8afc6921e9756f896` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `d98866875096f484d49870ce5422bc544c980f1d7840d685e388ad57943d7197` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 36.4 Residual
+
+- Non-uniform 2-axis scaling, snapping, multi-page selection, and axis-aligned shape rotation
+  fidelity remain limitations.
+- Handles are canvas-drawn only; TalkBack cannot scale/rotate (action-row buttons only).
+- Fixed page geometry/no-reflow, audio/media, OCR/accessibility, F-Droid remain.

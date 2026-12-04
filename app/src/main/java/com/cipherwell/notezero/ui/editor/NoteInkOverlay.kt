@@ -35,6 +35,7 @@ import com.cipherwell.notezero.model.SketchWidth
 import com.cipherwell.notezero.ui.sketch.SketchEditorState
 import com.cipherwell.notezero.ui.sketch.SketchGeometry
 import com.cipherwell.notezero.ui.sketch.SketchTool
+import com.cipherwell.notezero.ui.sketch.inkSelectionCentre
 import com.cipherwell.notezero.ui.sketch.drawSketchEraserGuide
 import com.cipherwell.notezero.ui.sketch.drawSketchLassoGuide
 import com.cipherwell.notezero.ui.sketch.drawSketchShape
@@ -42,6 +43,11 @@ import com.cipherwell.notezero.ui.sketch.drawSketchShapeDraft
 import com.cipherwell.notezero.ui.sketch.drawSketchStroke
 import com.cipherwell.notezero.ui.sketch.drawSketchStrokePoints
 import com.cipherwell.notezero.ui.theme.LocalNoteZeroColors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Semantics tag of the transparent vector ink layer drawn over the rendered note. */
 internal const val NOTE_INK_LAYER_TAG = "editor_ink_layer"
@@ -59,9 +65,11 @@ internal const val NOTE_INK_LAYER_TAG = "editor_ink_layer"
  * consumes pointer input, so the preview keeps scrolling and checklist taps. In Draw mode one
  * pointer draws (pen/highlighter/eraser/lasso/shape); a tap becomes a dot. The lasso only
  * selects: [selectedStrokes]/[selectedShapes] are transient indices into [document] and the
- * layer paints their combined accent bounding box. With the lasso tool active, a one-finger drag
- * that starts inside that box moves the selection with a live preview (one commit via
- * [onMoveSelection] on release); drags elsewhere still lasso-select. A **second pointer**
+ * layer paints their combined accent bounding box with four corner scale handles and a rotate
+ * handle. With the lasso tool active, a one-finger drag on a corner handle scales the selection,
+ * on the rotate handle rotates it, inside the box moves it, and anywhere else starts a new lasso;
+ * every transform shows a live preview and commits once on release via [onScaleSelection],
+ * [onRotateSelection] or [onMoveSelection]. A **second pointer**
  * cancels the draft and turns the gesture into two-finger navigation: pinch distance drives
  * [onTwoFingerTransform] (zoom factor + centroid pan), so drawing and navigation share one page.
  *
@@ -82,6 +90,8 @@ internal fun NoteInkOverlay(
     onErase: (List<SketchPoint>) -> Unit,
     onLasso: (List<SketchPoint>) -> Unit,
     onMoveSelection: ((Float, Float) -> Unit)? = null,
+    onScaleSelection: ((Float) -> Unit)? = null,
+    onRotateSelection: ((Float) -> Unit)? = null,
     selectedStrokes: Set<Int> = emptySet(),
     selectedShapes: Set<Int> = emptySet(),
     modifier: Modifier = Modifier,
@@ -89,17 +99,21 @@ internal fun NoteInkOverlay(
     val canvasLabel = stringResource(R.string.cd_drawing_canvas)
     val guideColor = LocalNoteZeroColors.current.accentIcon
     val selectionBounds = inkSelectionBounds(document, selectedStrokes, selectedShapes)
+    val selectionCentre = inkSelectionCentre(document, selectedStrokes, selectedShapes)
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnShape by rememberUpdatedState(onShape)
     val currentOnErase by rememberUpdatedState(onErase)
     val currentOnLasso by rememberUpdatedState(onLasso)
     val currentOnMoveSelection by rememberUpdatedState(onMoveSelection)
+    val currentOnScaleSelection by rememberUpdatedState(onScaleSelection)
+    val currentOnRotateSelection by rememberUpdatedState(onRotateSelection)
     val currentOnTransform by rememberUpdatedState(onTwoFingerTransform)
     val currentSelectionBounds by rememberUpdatedState(selectionBounds)
+    val currentSelectionCentre by rememberUpdatedState(selectionCentre)
 
     var draftStroke by remember { mutableStateOf<List<SketchPoint>>(emptyList()) }
     var draftShape by remember { mutableStateOf<Pair<SketchPoint, SketchPoint>?>(null) }
-    var movePreview by remember { mutableStateOf<Offset?>(null) }
+    var selectionTransform by remember { mutableStateOf<SelectionTransform?>(null) }
 
     val drawModifier = if (interactive) {
         modifier.pointerInput(tool) {
@@ -117,22 +131,68 @@ internal fun NoteInkOverlay(
                 points += start
                 val shapeStart = start
                 var shapeEnd = start
-                // Read the current box at gesture start: after a move the selection indices are
-                // unchanged, so the geometry must come from the latest state, not a captured copy.
+                // Read the current selection geometry at gesture start: the selection indices do
+                // not change during a transform, so the box/centre must come from the latest state.
                 val selectionBox = currentSelectionBounds
-                val startsMove = tool == SketchTool.LASSO &&
+                val centre = currentSelectionCentre
+                val pivot = centre?.let {
+                    Offset(it.x * bounds.width, it.y * bounds.height)
+                }
+                val handles = selectionBox?.let {
+                    selectionHandleCentres(
+                        bounds = it,
+                        widthPx = bounds.width.toFloat(),
+                        heightPx = bounds.height.toFloat(),
+                        rotateGapPx = ROTATE_HANDLE_GAP.toPx(),
+                    )
+                }
+                val touchRadius = HANDLE_TOUCH_RADIUS.toPx()
+                // Gesture priority: corner scale handle > rotate handle > inside box move > lasso.
+                val startsScale = tool == SketchTool.LASSO &&
+                    currentOnScaleSelection != null &&
+                    handles != null &&
+                    pivot != null &&
+                    handles.corners.any { (down.position - it).getDistance() <= touchRadius }
+                val startsRotate = !startsScale &&
+                    tool == SketchTool.LASSO &&
+                    currentOnRotateSelection != null &&
+                    handles != null &&
+                    pivot != null &&
+                    (down.position - handles.rotate).getDistance() <= touchRadius
+                val startsMove = !startsScale &&
+                    !startsRotate &&
+                    tool == SketchTool.LASSO &&
                     currentOnMoveSelection != null &&
                     selectionBox != null &&
                     selectionBox.contains(Offset(start.x, start.y))
+                var scaling = startsScale
+                var rotating = startsRotate
                 var moving = startsMove
+                var scaleStartDistance = 1f
+                var scaleFactor = 1f
+                var rotateStartAngle = 0f
+                var rotateDegrees = 0f
                 var moveDx = 0f
                 var moveDy = 0f
-                if (startsMove) {
-                    movePreview = Offset.Zero
-                } else if (tool == SketchTool.SHAPE) {
-                    draftShape = shapeStart to shapeEnd
-                } else {
-                    draftStroke = points.toList()
+                when {
+                    scaling -> {
+                        scaleStartDistance = (down.position - pivot!!).getDistance().coerceAtLeast(1f)
+                        selectionTransform = SelectionTransform.Scale(1f)
+                    }
+
+                    rotating -> {
+                        rotateStartAngle = atan2(
+                            down.position.y - pivot!!.y,
+                            down.position.x - pivot!!.x,
+                        )
+                        selectionTransform = SelectionTransform.Rotate(0f)
+                    }
+
+                    moving -> selectionTransform = SelectionTransform.Move(0f, 0f)
+
+                    tool == SketchTool.SHAPE -> draftShape = shapeStart to shapeEnd
+
+                    else -> draftStroke = points.toList()
                 }
                 var navigating = false
                 var lastCentroid = Offset.Zero
@@ -142,8 +202,8 @@ internal fun NoteInkOverlay(
                     val pressed = event.changes.filter { it.pressed }
                     if (pressed.isEmpty()) break
                     if (pressed.size >= 2) {
-                        // Two fingers navigate: cancel the draft and feed pinch/pan to the page
-                        // viewport instead of letting it become ink.
+                        // Two fingers navigate: cancel the draft/transform and feed pinch/pan to the
+                        // page viewport instead of letting it change the ink.
                         val centroid = Offset(
                             pressed.map { it.position.x }.average().toFloat(),
                             pressed.map { it.position.y }.average().toFloat(),
@@ -153,8 +213,10 @@ internal fun NoteInkOverlay(
                             navigating = true
                             draftStroke = emptyList()
                             draftShape = null
+                            scaling = false
+                            rotating = false
                             moving = false
-                            movePreview = null
+                            selectionTransform = null
                             lastCentroid = centroid
                             lastSpan = span
                         } else {
@@ -184,10 +246,32 @@ internal fun NoteInkOverlay(
                         bounds.height,
                     )
                     when {
+                        scaling -> {
+                            val distance = (change.position - pivot!!).getDistance()
+                            scaleFactor = (distance / scaleStartDistance)
+                                .coerceIn(
+                                    SketchEditorState.MIN_SELECTION_SCALE,
+                                    SketchEditorState.MAX_SELECTION_SCALE,
+                                )
+                            selectionTransform = SelectionTransform.Scale(scaleFactor)
+                        }
+
+                        rotating -> {
+                            val angle = atan2(
+                                change.position.y - pivot!!.y,
+                                change.position.x - pivot!!.x,
+                            )
+                            var degrees = (angle - rotateStartAngle) * 180f / PI.toFloat()
+                            while (degrees > 180f) degrees -= 360f
+                            while (degrees < -180f) degrees += 360f
+                            rotateDegrees = degrees
+                            selectionTransform = SelectionTransform.Rotate(degrees)
+                        }
+
                         moving -> {
                             moveDx = point.x - start.x
                             moveDy = point.y - start.y
-                            movePreview = Offset(moveDx, moveDy)
+                            selectionTransform = SelectionTransform.Move(moveDx, moveDy)
                         }
 
                         tool == SketchTool.SHAPE -> {
@@ -203,14 +287,30 @@ internal fun NoteInkOverlay(
                 }
                 draftStroke = emptyList()
                 draftShape = null
-                movePreview = null
+                selectionTransform = null
                 if (navigating) return@awaitEachGesture
-                if (moving) {
-                    // One commit on release: the whole drag is a single undoable move.
-                    if (moveDx != 0f || moveDy != 0f) {
-                        currentOnMoveSelection?.invoke(moveDx, moveDy)
+                when {
+                    // One callback on release: the whole gesture is a single undoable transform.
+                    scaling -> {
+                        if (abs(scaleFactor - 1f) > SketchEditorState.TRANSFORM_EPSILON) {
+                            currentOnScaleSelection?.invoke(scaleFactor)
+                        }
+                        return@awaitEachGesture
                     }
-                    return@awaitEachGesture
+
+                    rotating -> {
+                        if (abs(rotateDegrees) > SketchEditorState.TRANSFORM_EPSILON) {
+                            currentOnRotateSelection?.invoke(rotateDegrees)
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    moving -> {
+                        if (moveDx != 0f || moveDy != 0f) {
+                            currentOnMoveSelection?.invoke(moveDx, moveDy)
+                        }
+                        return@awaitEachGesture
+                    }
                 }
                 when (tool) {
                     SketchTool.SHAPE -> if (shouldCommitInkShape(shapeStart, shapeEnd)) {
@@ -236,10 +336,11 @@ internal fun NoteInkOverlay(
             .testTag(NOTE_INK_LAYER_TAG)
             .semantics { contentDescription = canvasLabel },
     ) {
-        val previewDelta = movePreview
-        if (previewDelta != null && tool == SketchTool.LASSO) {
-            // Live move preview: everything except the selection stays put, the selected ink is
-            // painted at the dragged (page-clamped) position under the same accent box.
+        val activeTransform = selectionTransform
+        if (activeTransform != null && tool == SketchTool.LASSO) {
+            // Live transform preview: unselected ink stays put, the selected ink and its box are
+            // painted at the transformed (page-clamped) position.
+            val pointTransform = activeTransform.toPointTransform(selectionCentre)
             document.strokes.forEachIndexed { index, stroke ->
                 if (index !in selectedStrokes) drawSketchStroke(stroke)
             }
@@ -248,23 +349,26 @@ internal fun NoteInkOverlay(
             }
             selectedStrokes.forEach { index ->
                 document.strokes.getOrNull(index)?.let { stroke ->
-                    drawTranslatedStroke(stroke, previewDelta)
+                    drawTransformedStroke(stroke, pointTransform)
                 }
             }
             selectedShapes.forEach { index ->
                 document.shapes.getOrNull(index)?.let { shape ->
-                    drawTranslatedShape(shape, previewDelta)
+                    drawTransformedShape(shape, pointTransform)
                 }
             }
-            selectionBounds?.let { bounds ->
-                drawInkSelectionBox(translateSelectionBounds(bounds, previewDelta), guideColor)
-            }
+            previewSelectionBounds(document, selectedStrokes, selectedShapes, pointTransform)
+                ?.let { bounds ->
+                    drawInkSelectionBox(bounds, guideColor)
+                    drawInkSelectionHandles(bounds, guideColor)
+                }
         } else {
             document.strokes.forEach { drawSketchStroke(it) }
             document.shapes.forEach { drawSketchShape(it) }
             selectionBounds?.let { bounds ->
-                // Transient lasso selection: one accent dashed box around every selected item.
+                // Transient lasso selection: one accent dashed box plus scale/rotate handles.
                 drawInkSelectionBox(bounds, guideColor)
+                if (tool == SketchTool.LASSO) drawInkSelectionHandles(bounds, guideColor)
             }
         }
         if (draftStroke.isNotEmpty() && tool != SketchTool.ERASER && tool != SketchTool.LASSO) {
@@ -352,6 +456,94 @@ internal fun inkSelectionBounds(
     )
 }
 
+/** One in-progress selection transform shown as a live preview until the gesture commits. */
+private sealed interface SelectionTransform {
+    data class Move(val dx: Float, val dy: Float) : SelectionTransform
+    data class Scale(val factor: Float) : SelectionTransform
+    data class Rotate(val degrees: Float) : SelectionTransform
+}
+
+/** Maps the live preview to a page-clamped point transform around the selection [pivot]. */
+private fun SelectionTransform.toPointTransform(
+    pivot: SketchPoint?,
+): (SketchPoint) -> SketchPoint = when (this) {
+    is SelectionTransform.Move -> { point ->
+        SketchGeometry.clamp(SketchPoint(point.x + dx, point.y + dy))
+    }
+
+    is SelectionTransform.Scale -> { point ->
+        if (pivot == null) {
+            point
+        } else {
+            SketchGeometry.clamp(
+                SketchPoint(
+                    pivot.x + (point.x - pivot.x) * factor,
+                    pivot.y + (point.y - pivot.y) * factor,
+                ),
+            )
+        }
+    }
+
+    is SelectionTransform.Rotate -> { point ->
+        if (pivot == null) {
+            point
+        } else {
+            val radians = degrees * PI.toFloat() / 180f
+            val cosA = cos(radians)
+            val sinA = sin(radians)
+            val dx = point.x - pivot.x
+            val dy = point.y - pivot.y
+            SketchGeometry.clamp(
+                SketchPoint(
+                    pivot.x + dx * cosA - dy * sinA,
+                    pivot.y + dx * sinA + dy * cosA,
+                ),
+            )
+        }
+    }
+}
+
+/** Visual radius of a corner/rotate handle. */
+private val HANDLE_VISUAL_RADIUS = 5.dp
+
+/** Touch radius of a corner/rotate handle (a 32 dp target). */
+private val HANDLE_TOUCH_RADIUS = 16.dp
+
+/** Gap between the selection box top edge and the rotate handle centre. */
+private val ROTATE_HANDLE_GAP = 22.dp
+
+/** Pixel-space handle centres for a selection box. */
+private data class SelectionHandles(val corners: List<Offset>, val rotate: Offset)
+
+/**
+ * Pixel-space handle centres for a normalised selection [bounds] in a canvas of
+ * [widthPx]×[heightPx]: four corners plus a rotate handle above the top edge (clamped to the page
+ * top when the selection touches it, so the handle stays touchable).
+ */
+private fun selectionHandleCentres(
+    bounds: Rect,
+    widthPx: Float,
+    heightPx: Float,
+    rotateGapPx: Float,
+): SelectionHandles {
+    val left = bounds.left * widthPx
+    val right = bounds.right * widthPx
+    val top = bounds.top * heightPx
+    val bottom = bounds.bottom * heightPx
+    return SelectionHandles(
+        corners = listOf(
+            Offset(left, top),
+            Offset(right, top),
+            Offset(right, bottom),
+            Offset(left, bottom),
+        ),
+        rotate = Offset(
+            x = (left + right) / 2f,
+            y = (top - rotateGapPx).coerceAtLeast(0f),
+        ),
+    )
+}
+
 /** Draws the padded selection box in the layer's pixel space. */
 private fun DrawScope.drawInkSelectionBox(bounds: Rect, color: Color) {
     drawRect(
@@ -367,28 +559,82 @@ private fun DrawScope.drawInkSelectionBox(bounds: Rect, color: Color) {
     )
 }
 
-/** Offsets the selection box for the live drag preview, clipped to the page. */
-internal fun translateSelectionBounds(bounds: Rect, delta: Offset): Rect = Rect(
-    left = (bounds.left + delta.x).coerceIn(0f, 1f),
-    top = (bounds.top + delta.y).coerceIn(0f, 1f),
-    right = (bounds.right + delta.x).coerceIn(0f, 1f),
-    bottom = (bounds.bottom + delta.y).coerceIn(0f, 1f),
-)
-
-/** Draws one selected stroke translated by the live drag delta (page-clamped like the model). */
-private fun DrawScope.drawTranslatedStroke(stroke: SketchStroke, delta: Offset) {
-    val points = stroke.points.map { point ->
-        SketchGeometry.clamp(SketchPoint(point.x + delta.x, point.y + delta.y))
-    }
-    drawSketchStrokePoints(points = points, ink = stroke.ink, width = stroke.width, kind = stroke.kind)
+/** Draws the four corner scale handles and the rotate handle above the box. */
+private fun DrawScope.drawInkSelectionHandles(bounds: Rect, color: Color) {
+    val handles = selectionHandleCentres(
+        bounds = bounds,
+        widthPx = size.width,
+        heightPx = size.height,
+        rotateGapPx = ROTATE_HANDLE_GAP.toPx(),
+    )
+    drawLine(
+        color = color,
+        start = Offset((bounds.left + bounds.right) / 2f * size.width, bounds.top * size.height),
+        end = handles.rotate,
+        strokeWidth = 1.dp.toPx(),
+    )
+    val radius = HANDLE_VISUAL_RADIUS.toPx()
+    handles.corners.forEach { drawCircle(color = color, radius = radius, center = it) }
+    drawCircle(color = color, radius = radius, center = handles.rotate)
 }
 
-/** Draws one selected shape translated by the live drag delta (page-clamped like the model). */
-private fun DrawScope.drawTranslatedShape(shape: SketchShape, delta: Offset) {
+/** Bounding box of the selected ink after [transform], padded/clamped exactly like the idle box. */
+internal fun previewSelectionBounds(
+    document: SketchDocument,
+    selectedStrokes: Set<Int>,
+    selectedShapes: Set<Int>,
+    transform: (SketchPoint) -> SketchPoint,
+): Rect? {
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    fun include(point: SketchPoint) {
+        if (point.x < minX) minX = point.x
+        if (point.y < minY) minY = point.y
+        if (point.x > maxX) maxX = point.x
+        if (point.y > maxY) maxY = point.y
+    }
+    selectedStrokes.forEach { index ->
+        document.strokes.getOrNull(index)?.points?.forEach { include(transform(it)) }
+    }
+    selectedShapes.forEach { index ->
+        document.shapes.getOrNull(index)?.let { shape ->
+            include(transform(shape.start))
+            include(transform(shape.end))
+        }
+    }
+    if (minX > maxX || minY > maxY) return null
+    return Rect(
+        left = (minX - INK_SELECTION_PADDING).coerceAtLeast(0f),
+        top = (minY - INK_SELECTION_PADDING).coerceAtLeast(0f),
+        right = (maxX + INK_SELECTION_PADDING).coerceAtMost(1f),
+        bottom = (maxY + INK_SELECTION_PADDING).coerceAtMost(1f),
+    )
+}
+
+/** Draws one selected stroke after the live [transform]. */
+private fun DrawScope.drawTransformedStroke(
+    stroke: SketchStroke,
+    transform: (SketchPoint) -> SketchPoint,
+) {
+    drawSketchStrokePoints(
+        points = stroke.points.map(transform),
+        ink = stroke.ink,
+        width = stroke.width,
+        kind = stroke.kind,
+    )
+}
+
+/** Draws one selected shape after the live [transform]. */
+private fun DrawScope.drawTransformedShape(
+    shape: SketchShape,
+    transform: (SketchPoint) -> SketchPoint,
+) {
     drawSketchShapeDraft(
         kind = shape.kind,
-        start = SketchGeometry.clamp(SketchPoint(shape.start.x + delta.x, shape.start.y + delta.y)),
-        end = SketchGeometry.clamp(SketchPoint(shape.end.x + delta.x, shape.end.y + delta.y)),
+        start = transform(shape.start),
+        end = transform(shape.end),
         ink = shape.ink,
         width = shape.width,
     )

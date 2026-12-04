@@ -9,8 +9,11 @@ import com.cipherwell.notezero.model.SketchShapeKind
 import com.cipherwell.notezero.model.SketchStroke
 import com.cipherwell.notezero.model.SketchTemplate
 import com.cipherwell.notezero.model.SketchWidth
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /** Active drawing tool in the studio toolbar. */
 enum class SketchTool {
@@ -261,6 +264,82 @@ data class SketchEditorState(
         )
     }
 
+    /**
+     * Uniformly scales every selected stroke/shape around the selection bounds centre as one
+     * undoable document mutation. [factor] is clamped to [MIN_SELECTION_SCALE]..[MAX_SELECTION_SCALE]
+     * and every transformed point is clamped into the page, so a selection growing past an edge is
+     * clipped rather than written out of bounds. The selection indices are re-applied after [push].
+     */
+    fun scaleSelection(factor: Float): SketchEditorState {
+        if (!hasSelection) return this
+        if (!factor.isFinite()) return this
+        val clamped = factor.coerceIn(MIN_SELECTION_SCALE, MAX_SELECTION_SCALE)
+        if (abs(clamped - 1f) < TRANSFORM_EPSILON) return this
+        val centre = inkSelectionCentre(document, selectedStrokes, selectedShapes) ?: return this
+        return transformSelection { point ->
+            SketchGeometry.clamp(
+                SketchPoint(
+                    centre.x + (point.x - centre.x) * clamped,
+                    centre.y + (point.y - centre.y) * clamped,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Rotates every selected stroke/shape around the selection bounds centre by [degrees] as one
+     * undoable document mutation. Points are clamped into the page afterwards; shape endpoints are
+     * rotated as points (axis-aligned shapes stay representable, the model documents the limit).
+     */
+    fun rotateSelection(degrees: Float): SketchEditorState {
+        if (!hasSelection) return this
+        if (!degrees.isFinite()) return this
+        var normalised = degrees % 360f
+        if (normalised > 180f) normalised -= 360f
+        if (normalised < -180f) normalised += 360f
+        if (abs(normalised) < TRANSFORM_EPSILON) return this
+        val centre = inkSelectionCentre(document, selectedStrokes, selectedShapes) ?: return this
+        val radians = normalised * PI.toFloat() / 180f
+        val cosA = cos(radians)
+        val sinA = sin(radians)
+        return transformSelection { point ->
+            val dx = point.x - centre.x
+            val dy = point.y - centre.y
+            SketchGeometry.clamp(
+                SketchPoint(
+                    centre.x + dx * cosA - dy * sinA,
+                    centre.y + dx * sinA + dy * cosA,
+                ),
+            )
+        }
+    }
+
+    /** Applies [transform] to the selected ink only; one undo entry, selection re-applied after push. */
+    private fun transformSelection(transform: (SketchPoint) -> SketchPoint): SketchEditorState {
+        val strokes = document.strokes.mapIndexed { index, stroke ->
+            if (index in selectedStrokes) {
+                stroke.copy(points = stroke.points.map(transform))
+            } else {
+                stroke
+            }
+        }
+        val shapes = document.shapes.mapIndexed { index, shape ->
+            if (index in selectedShapes) {
+                shape.copy(start = transform(shape.start), end = transform(shape.end))
+            } else {
+                shape
+            }
+        }
+        val next = document.copy(strokes = strokes, shapes = shapes)
+        // A transform that changes nothing (e.g. a symmetric shape rotated about its centre where
+        // every point clamps back to the same place) must not add an undo step.
+        if (next == document) return this
+        return push(next).copy(
+            selectedStrokes = selectedStrokes,
+            selectedShapes = selectedShapes,
+        )
+    }
+
     private fun translate(point: SketchPoint, dx: Float, dy: Float): SketchPoint =
         SketchGeometry.clamp(SketchPoint(point.x + dx, point.y + dy))
 
@@ -342,6 +421,13 @@ data class SketchEditorState(
         /** Distance under which a two-sample stroke is treated as a tap/dot. */
         const val DOT_RADIUS: Float = 0.002f
 
+        /** Smallest / largest uniform scale the resize gesture can apply. */
+        const val MIN_SELECTION_SCALE: Float = 0.25f
+        const val MAX_SELECTION_SCALE: Float = 4f
+
+        /** Scale/rotation deltas below this are treated as no-ops (no undo entry). */
+        const val TRANSFORM_EPSILON: Float = 0.001f
+
         /** True when a committed stroke is a tap dot (renderer draws a filled circle for it). */
         fun isDot(stroke: SketchStroke): Boolean {
             if (stroke.points.isEmpty()) return false
@@ -351,4 +437,37 @@ data class SketchEditorState(
             }
         }
     }
+}
+
+/**
+ * Raw (unpadded) normalised centre of the bounded selected ink, or null when the selection is
+ * empty or every index is stale. The scale/rotate gestures and the model both pivot around this
+ * centre, so the live preview matches the committed transform.
+ */
+internal fun inkSelectionCentre(
+    document: SketchDocument,
+    selectedStrokes: Set<Int>,
+    selectedShapes: Set<Int>,
+): SketchPoint? {
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    fun include(x: Float, y: Float) {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+    }
+    selectedStrokes.forEach { index ->
+        document.strokes.getOrNull(index)?.points?.forEach { include(it.x, it.y) }
+    }
+    selectedShapes.forEach { index ->
+        document.shapes.getOrNull(index)?.let { shape ->
+            include(shape.start.x, shape.start.y)
+            include(shape.end.x, shape.end.y)
+        }
+    }
+    if (minX > maxX || minY > maxY) return null
+    return SketchPoint((minX + maxX) / 2f, (minY + maxY) / 2f)
 }

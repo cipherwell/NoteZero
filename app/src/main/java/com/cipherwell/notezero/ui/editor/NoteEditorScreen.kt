@@ -1395,6 +1395,14 @@ fun NoteEditorScreen(
                                                     inkClearedNotice = false
                                                     viewModel.moveInkSelection(dx, dy)
                                                 },
+                                                onScaleSelection = { factor ->
+                                                    inkClearedNotice = false
+                                                    viewModel.scaleInkSelection(factor)
+                                                },
+                                                onRotateSelection = { degrees ->
+                                                    inkClearedNotice = false
+                                                    viewModel.rotateInkSelection(degrees)
+                                                },
                                                 selectedStrokes = state.ink.selectedStrokes,
                                                 selectedShapes = state.ink.selectedShapes,
                                                 modifier = Modifier.matchParentSize(),

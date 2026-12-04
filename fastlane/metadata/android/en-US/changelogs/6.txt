@@ -1,0 +1,1 @@
+Ink selection transforms: lasso-select ink, then drag corner handles to resize or the handle above to rotate it, with live preview and single-step undo. Move, duplicate, recolour and delete remain; selection is transient. Plus encrypted ink, paper templates, scroll/pinch/zoom and page/whole-note export/print from 0.2.x.
