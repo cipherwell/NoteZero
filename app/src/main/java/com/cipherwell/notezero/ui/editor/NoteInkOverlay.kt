@@ -12,11 +12,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.cipherwell.notezero.model.SketchDocument
 import com.cipherwell.notezero.model.SketchInk
 import com.cipherwell.notezero.model.SketchInkKind
@@ -48,7 +53,9 @@ internal const val NOTE_INK_LAYER_TAG = "editor_ink_layer"
  *
  * [interactive] is false in Preview mode: committed ink is still painted but the layer never
  * consumes pointer input, so the preview keeps scrolling and checklist taps. In Draw mode one
- * pointer draws (pen/highlighter/eraser/lasso/shape); a tap becomes a dot. A **second pointer**
+ * pointer draws (pen/highlighter/eraser/lasso/shape); a tap becomes a dot. The lasso only
+ * selects: [selectedStrokes]/[selectedShapes] are transient indices into [document] and the
+ * layer paints their combined accent bounding box. A **second pointer**
  * cancels the draft and turns the gesture into two-finger navigation: pinch distance drives
  * [onTwoFingerTransform] (zoom factor + centroid pan), so drawing and navigation share one page.
  *
@@ -68,10 +75,13 @@ internal fun NoteInkOverlay(
     onShape: (SketchPoint, SketchPoint) -> Unit,
     onErase: (List<SketchPoint>) -> Unit,
     onLasso: (List<SketchPoint>) -> Unit,
+    selectedStrokes: Set<Int> = emptySet(),
+    selectedShapes: Set<Int> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val canvasLabel = stringResource(R.string.cd_drawing_canvas)
     val guideColor = LocalNoteZeroColors.current.accentIcon
+    val selectionBounds = inkSelectionBounds(document, selectedStrokes, selectedShapes)
     val currentOnStroke by rememberUpdatedState(onStroke)
     val currentOnShape by rememberUpdatedState(onShape)
     val currentOnErase by rememberUpdatedState(onErase)
@@ -186,6 +196,20 @@ internal fun NoteInkOverlay(
     ) {
         document.strokes.forEach { drawSketchStroke(it) }
         document.shapes.forEach { drawSketchShape(it) }
+        selectionBounds?.let { bounds ->
+            // Transient lasso selection: one accent dashed box around every selected item.
+            drawRect(
+                color = guideColor,
+                topLeft = Offset(bounds.left * size.width, bounds.top * size.height),
+                size = Size(bounds.width * size.width, bounds.height * size.height),
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
+                    ),
+                ),
+            )
+        }
         if (draftStroke.isNotEmpty() && tool != SketchTool.ERASER && tool != SketchTool.LASSO) {
             drawSketchStrokePoints(
                 points = draftStroke,
@@ -229,3 +253,44 @@ internal fun shouldCommitInkShape(start: SketchPoint, end: SketchPoint): Boolean
 /** Squared normalised distance under which a two-point shape is treated as a tap. */
 private const val INK_DOT_RADIUS_SQUARED: Float =
     SketchEditorState.DOT_RADIUS * SketchEditorState.DOT_RADIUS
+
+/** Normalised breathing room between the selected ink and its accent bounding box. */
+internal const val INK_SELECTION_PADDING: Float = 0.012f
+
+/**
+ * Normalised bounding box of the selected strokes/shapes, padded so the accent box never sits
+ * on top of the ink. Returns null when the selection is empty or every index is stale (indices
+ * that no longer exist in the document are ignored instead of crashing the render).
+ */
+internal fun inkSelectionBounds(
+    document: SketchDocument,
+    selectedStrokes: Set<Int>,
+    selectedShapes: Set<Int>,
+): Rect? {
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    fun include(x: Float, y: Float) {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+    }
+    selectedStrokes.forEach { index ->
+        document.strokes.getOrNull(index)?.points?.forEach { include(it.x, it.y) }
+    }
+    selectedShapes.forEach { index ->
+        document.shapes.getOrNull(index)?.let { shape ->
+            include(shape.start.x, shape.start.y)
+            include(shape.end.x, shape.end.y)
+        }
+    }
+    if (minX > maxX || minY > maxY) return null
+    return Rect(
+        left = (minX - INK_SELECTION_PADDING).coerceAtLeast(0f),
+        top = (minY - INK_SELECTION_PADDING).coerceAtLeast(0f),
+        right = (maxX + INK_SELECTION_PADDING).coerceAtMost(1f),
+        bottom = (maxY + INK_SELECTION_PADDING).coerceAtMost(1f),
+    )
+}

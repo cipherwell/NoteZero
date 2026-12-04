@@ -302,6 +302,19 @@ class EditorViewModel(
         if (dirty) scheduleInkAutosave() else inkAutosaveJob?.cancel()
     }
 
+    /**
+     * Applies a transient ink-state change that cannot touch the document (e.g. lasso selection).
+     * It neither dirties the ink nor cancels a pending autosave, because the persisted document is
+     * unchanged and the selection is never saved.
+     */
+    private fun updateInkTransient(transform: (SketchEditorState) -> SketchEditorState) {
+        val current = _state.value
+        if (current.loading || current.missing || current.sessionCleared) return
+        val next = transform(current.ink)
+        if (next == current.ink) return
+        _state.value = current.copy(ink = next)
+    }
+
     fun selectInkTool(tool: SketchTool) = updateInk { it.withTool(tool) }
 
     fun selectInkShapeKind(kind: SketchShapeKind) = updateInk { it.withShapeKind(kind) }
@@ -320,7 +333,16 @@ class EditorViewModel(
 
     fun eraseInk(path: List<SketchPoint>) = updateInk { it.erase(path) }
 
-    fun lassoInk(polygon: List<SketchPoint>) = updateInk { it.lasso(polygon) }
+    /** Lasso in the note editor only selects: the destructive studio lasso stays in the studio. */
+    fun selectInkLasso(polygon: List<SketchPoint>) = updateInkTransient { it.selectLasso(polygon) }
+
+    fun deselectInk() = updateInkTransient { it.clearSelection() }
+
+    /** Deletes the selected ink as one undoable document change; selection clears with it. */
+    fun deleteInkSelection() = updateInk { it.deleteSelection() }
+
+    /** Recolours the selection with the palette colour/width currently chosen in the toolbox. */
+    fun recolorInkSelection() = updateInk { it.recolorSelection(it.ink, it.width) }
 
     fun clearInk() = updateInk { it.clearContent() }
 

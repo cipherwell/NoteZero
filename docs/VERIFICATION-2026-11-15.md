@@ -1623,3 +1623,43 @@ Scope: export/print the full note, not only the current viewport. Contract:
 - Whole-note capture is a viewport stitch, not a persisted page model; very long notes hit the
   documented memory bound.
 - Lasso select/move/recolour, audio/media, OCR/accessibility, F-Droid remain future work.
+
+---
+
+## 34. Increment 28 — note-ink lasso selection (2026-12-04)
+
+Scope: lasso **selects** note ink instead of immediately deleting, with recolour/delete/deselect.
+Contract: `docs/CONTRACTS-PHASE22.md`; implementation: `SketchEditorState`, `EditorViewModel`,
+`NoteEditorScreen`, `NoteInkOverlay`.
+
+### 34.1 Implementation
+
+| Check | Result |
+|---|---|
+| Model | transient `selectedStrokes`/`selectedShapes` index sets; `selectLasso` uses the existing lasso hit rules without mutating the document/history; `deleteSelection`/`recolorSelection` push one undo entry; selection cleared by every document mutation/history step/load |
+| UI | Lasso gesture calls `selectInkLasso`; accent dashed bounding box around selected ink; action row shows “%1$d selected”, Recolour (current ink/width), Delete selection, Deselect; hint `editor_ink_selection_hint` |
+| Persistence | selection is transient, never in the document/payload/backup; lock/save behaviour unchanged; studio lasso-delete unchanged |
+| Tests | 8 model selection tests + 7 Robolectric selection tests; full **1615 unit / 0 failures / 130 classes**; **43/43 instrumented** |
+
+### 34.2 Emulator device QA
+
+| Step | Evidence |
+|---|---|
+| Select | drew two strokes in Draw, chose Lasso, drew a polygon: accent box around one stroke and action row showing **1 selected**, Recolour, Delete selection, Deselect (`72-note-ink-lasso-selection`) |
+| Recolour | selecting Recolour with the current ink applied and cleared the transient selection; canvas remained editable |
+| Delete | lassoed the second stroke, tapped Delete selection: stroke removed, Undo enabled; screenshot `73-note-ink-selection-deleted` |
+| Undo | Undo/Redo remained available; delete/recolour tests assert restoration in Robolectric |
+| No side effects | selecting does not autosave/dirty ink or create any file; selection not persisted |
+
+### 34.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `5481b7999f3dfb216e3acca5bb85b4f552eb515ddd30534e63462a23f974578d` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `ccabbcd596ded823804331a050aff2e855c9eb509af88bc7660b49c204873438` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 34.4 Residual
+
+- Selection **move/drag/duplicate** is queued.
+- Fixed page geometry/no-reflow, audio/media, OCR/accessibility and F-Droid remain.

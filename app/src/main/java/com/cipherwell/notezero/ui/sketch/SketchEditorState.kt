@@ -34,6 +34,11 @@ enum class SketchTool {
  * Bounds: input that would make [SketchDocument]'s constructor throw (stroke/shape/point limits,
  * non-finite or out-of-page samples) is *dropped* instead of being written; the studio can
  * therefore never crash the save path by drawing beyond the frozen model bounds.
+ *
+ * Selection ([selectedStrokes]/[selectedShapes]) is transient and deliberately outside
+ * [SketchDocument]: it holds indices into the current document, is never persisted and is
+ * cleared by every document mutation, history step and load so a stale index can never point at
+ * a different stroke after an edit.
  */
 data class SketchEditorState(
     val document: SketchDocument = SketchDocument(),
@@ -43,6 +48,8 @@ data class SketchEditorState(
     val width: SketchWidth = SketchWidth.MEDIUM,
     val undoStack: List<SketchDocument> = emptyList(),
     val redoStack: List<SketchDocument> = emptyList(),
+    val selectedStrokes: Set<Int> = emptySet(),
+    val selectedShapes: Set<Int> = emptySet(),
 ) {
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
@@ -50,6 +57,12 @@ data class SketchEditorState(
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
     val isEmpty: Boolean get() = document.isEmpty
+
+    /** True while a lasso selection owns at least one stroke or shape. */
+    val hasSelection: Boolean get() = selectedStrokes.isNotEmpty() || selectedShapes.isNotEmpty()
+
+    /** Number of selected strokes plus shapes (the editor's "N selected" count). */
+    val selectionCount: Int get() = selectedStrokes.size + selectedShapes.size
 
     /** Ink kind used by the next freehand stroke. */
     val inkKind: SketchInkKind
@@ -65,9 +78,15 @@ data class SketchEditorState(
 
     fun withWidth(value: SketchWidth): SketchEditorState = copy(width = value)
 
-    /** Replaces the loaded document (studio open) and resets the history. */
+    /** Replaces the loaded document (studio open) and resets the history and selection. */
     fun loaded(document: SketchDocument): SketchEditorState =
-        copy(document = document, undoStack = emptyList(), redoStack = emptyList())
+        copy(
+            document = document,
+            undoStack = emptyList(),
+            redoStack = emptyList(),
+            selectedStrokes = emptySet(),
+            selectedShapes = emptySet(),
+        )
 
     /** Paper template switch; undoable like any other page mutation. */
     fun setTemplate(template: SketchTemplate): SketchEditorState {
@@ -120,6 +139,56 @@ data class SketchEditorState(
         return if (next === document) this else push(next)
     }
 
+    /**
+     * Lasso gesture in the non-destructive editor: replaces the selection with every stroke and
+     * shape enclosed by [polygon]. Nothing is deleted, no history entry is pushed (the contract
+     * keeps selection transient) and an undersized polygon simply clears the selection.
+     */
+    fun selectLasso(polygon: List<SketchPoint>): SketchEditorState {
+        if (polygon.size < SketchGeometry.LASSO_MIN_POINTS) return clearSelection()
+        val strokes = document.strokes.indices
+            .filterTo(LinkedHashSet()) { SketchGeometry.lassoSelectsStroke(document.strokes[it], polygon) }
+        val shapes = document.shapes.indices
+            .filterTo(LinkedHashSet()) { SketchGeometry.lassoSelectsShape(document.shapes[it], polygon) }
+        if (strokes == selectedStrokes && shapes == selectedShapes) return this
+        return copy(selectedStrokes = strokes, selectedShapes = shapes)
+    }
+
+    /** Drops the transient selection without touching the document or history. */
+    fun clearSelection(): SketchEditorState = if (hasSelection) {
+        copy(selectedStrokes = emptySet(), selectedShapes = emptySet())
+    } else {
+        this
+    }
+
+    /**
+     * Removes the selected strokes/shapes as one undoable document mutation. The selection is
+     * cleared by [push] because the indices are no longer meaningful afterwards.
+     */
+    fun deleteSelection(): SketchEditorState {
+        if (!hasSelection) return this
+        val strokes = document.strokes.filterIndexed { index, _ -> index !in selectedStrokes }
+        val shapes = document.shapes.filterIndexed { index, _ -> index !in selectedShapes }
+        val next = document.copy(strokes = strokes, shapes = shapes)
+        return if (next == document) clearSelection() else push(next)
+    }
+
+    /**
+     * Recolours the selected strokes/shapes as one undoable document mutation and clears the
+     * selection afterwards (documented contract: the owner re-selects to apply another colour).
+     */
+    fun recolorSelection(ink: SketchInk, width: SketchWidth): SketchEditorState {
+        if (!hasSelection) return this
+        val strokes = document.strokes.mapIndexed { index, stroke ->
+            if (index in selectedStrokes) stroke.copy(ink = ink, width = width) else stroke
+        }
+        val shapes = document.shapes.mapIndexed { index, shape ->
+            if (index in selectedShapes) shape.copy(ink = ink, width = width) else shape
+        }
+        val next = document.copy(strokes = strokes, shapes = shapes)
+        return if (next == document) clearSelection() else push(next)
+    }
+
     /** Clears the page content but keeps the paper template; undoable. */
     fun clearContent(): SketchEditorState {
         if (document.isEmpty) return this
@@ -133,6 +202,8 @@ data class SketchEditorState(
             document = previous,
             undoStack = undoStack.dropLast(1),
             redoStack = (listOf(document) + redoStack).take(MAX_HISTORY),
+            selectedStrokes = emptySet(),
+            selectedShapes = emptySet(),
         )
     }
 
@@ -143,6 +214,8 @@ data class SketchEditorState(
             document = next,
             undoStack = (undoStack + document).takeLast(MAX_HISTORY),
             redoStack = redoStack.drop(1),
+            selectedStrokes = emptySet(),
+            selectedShapes = emptySet(),
         )
     }
 
@@ -180,6 +253,8 @@ data class SketchEditorState(
         document = next,
         undoStack = (undoStack + document).takeLast(MAX_HISTORY),
         redoStack = emptyList(),
+        selectedStrokes = emptySet(),
+        selectedShapes = emptySet(),
     )
 
     companion object {

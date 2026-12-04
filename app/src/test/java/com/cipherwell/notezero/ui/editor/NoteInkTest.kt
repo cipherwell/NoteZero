@@ -90,6 +90,13 @@ class NoteInkTest {
         SketchPoint(0.1f, 0.9f),
     )
 
+    private fun fullPagePolygon(): List<SketchPoint> = listOf(
+        SketchPoint(0f, 0f),
+        SketchPoint(1f, 0f),
+        SketchPoint(1f, 1f),
+        SketchPoint(0f, 1f),
+    )
+
     @Test
     fun `pen stroke commits with current ink and width`() = runTest(dispatcher) {
         seed()
@@ -169,7 +176,7 @@ class NoteInkTest {
     }
 
     @Test
-    fun `lasso removes enclosed strokes but keeps outside ink`() = runTest(dispatcher) {
+    fun `note lasso selects enclosed ink without deleting it`() = runTest(dispatcher) {
         seed(
             ink = SketchDocument(
                 strokes = strokeAt(0.5f).strokes + strokeAt(0.98f).strokes,
@@ -178,11 +185,112 @@ class NoteInkTest {
         val viewModel = EditorViewModel(repository, "n1")
         advanceUntilIdle()
 
-        viewModel.lassoInk(squarePolygon())
+        viewModel.selectInkLasso(squarePolygon())
 
-        val remaining = viewModel.state.value.ink.document.strokes
-        assertEquals(1, remaining.size)
-        assertEquals(0.98f, remaining.single().points.first().y)
+        val ink = viewModel.state.value.ink
+        assertEquals("the lasso must not delete note ink", 2, ink.document.strokes.size)
+        assertEquals(1, ink.selectionCount)
+        assertEquals(setOf(0), ink.selectedStrokes)
+        assertTrue(ink.hasSelection)
+        assertFalse("a transient selection must not dirty the ink", viewModel.state.value.inkDirty)
+        assertFalse("a transient selection must not create history", ink.canUndo)
+
+        viewModel.deselectInk()
+        assertFalse(viewModel.state.value.ink.hasSelection)
+        assertEquals(2, viewModel.state.value.ink.document.strokes.size)
+    }
+
+    @Test
+    fun `selected ink can be recoloured with the palette and undone`() = runTest(dispatcher) {
+        seed(ink = strokeAt(0.5f))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        assertTrue(viewModel.state.value.ink.hasSelection)
+        viewModel.selectInkColor(SketchInk.BLUE)
+        viewModel.recolorInkSelection()
+
+        val recoloured = viewModel.state.value.ink
+        assertEquals(1, recoloured.document.strokes.size)
+        assertEquals(SketchInk.BLUE, recoloured.document.strokes.single().ink)
+        assertFalse("recolour clears the selection after mutating", recoloured.hasSelection)
+        assertTrue(viewModel.state.value.inkDirty)
+
+        viewModel.undoInk()
+        val restored = viewModel.state.value.ink
+        assertEquals(SketchInk.RED, restored.document.strokes.single().ink)
+        assertEquals(SketchWidth.BOLD, restored.document.strokes.single().width)
+        assertFalse(restored.hasSelection)
+    }
+
+    @Test
+    fun `delete selection is one undo entry and restores on undo`() = runTest(dispatcher) {
+        seed(
+            ink = SketchDocument(
+                strokes = strokeAt(0.5f).strokes + strokeAt(0.98f).strokes,
+            ),
+        )
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        viewModel.deleteInkSelection()
+
+        val deleted = viewModel.state.value.ink
+        assertEquals(1, deleted.document.strokes.size)
+        assertEquals(0.98f, deleted.document.strokes.single().points.first().y)
+        assertFalse(deleted.hasSelection)
+        assertEquals("delete selection is a single undo step", 1, deleted.undoStack.size)
+
+        viewModel.undoInk()
+        assertEquals(2, viewModel.state.value.ink.document.strokes.size)
+        assertFalse(viewModel.state.value.ink.hasSelection)
+    }
+
+    @Test
+    fun `selection is cleared by ink mutations history and lock`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        assertTrue(viewModel.state.value.ink.hasSelection)
+        viewModel.addInkStroke(listOf(SketchPoint(0.6f, 0.9f), SketchPoint(0.7f, 0.9f)))
+        assertFalse("a new stroke invalidates the indices", viewModel.state.value.ink.hasSelection)
+
+        viewModel.selectInkLasso(squarePolygon())
+        assertTrue(viewModel.state.value.ink.hasSelection)
+        viewModel.eraseInk(listOf(SketchPoint(0.5f, 0.5f), SketchPoint(0.55f, 0.5f)))
+        assertFalse("erase invalidates the indices", viewModel.state.value.ink.hasSelection)
+
+        viewModel.selectInkLasso(fullPagePolygon())
+        assertTrue("the remaining stroke is selectable", viewModel.state.value.ink.hasSelection)
+        viewModel.undoInk()
+        assertFalse("undo invalidates the indices", viewModel.state.value.ink.hasSelection)
+
+        viewModel.selectInkLasso(fullPagePolygon())
+        assertTrue(viewModel.state.value.ink.hasSelection)
+        repository.setStatus(VaultStatus.LOCKED)
+        advanceUntilIdle()
+        assertFalse("lock drops the transient selection", viewModel.state.value.ink.hasSelection)
+    }
+
+    @Test
+    fun `selection is transient and never persisted`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        assertTrue(viewModel.saveInkOnLeave())
+
+        val stored = repository.itemById("n1")!!.sketch!!
+        assertEquals(
+            "selection must not change the saved document",
+            SketchDocument(strokes = strokeAt(0.5f).strokes),
+            stored,
+        )
     }
 
     @Test
@@ -418,6 +526,36 @@ class NoteInkTest {
 
         assertFalse(shouldCommitInkShape(SketchPoint(0.5f, 0.5f), SketchPoint(0.5f, 0.5f)))
         assertTrue(shouldCommitInkShape(SketchPoint(0.2f, 0.2f), SketchPoint(0.6f, 0.6f)))
+    }
+
+    @Test
+    fun `selection bounding box wraps the selected ink and ignores stale indices`() {
+        val document = SketchDocument(
+            strokes = strokeAt(0.5f).strokes + strokeAt(0.9f).strokes,
+            shapes = listOf(
+                SketchShape(
+                    kind = SketchShapeKind.RECT,
+                    start = SketchPoint(0.1f, 0.1f),
+                    end = SketchPoint(0.3f, 0.3f),
+                    ink = SketchInk.GREEN,
+                    width = SketchWidth.THIN,
+                ),
+            ),
+        )
+
+        val bounds = inkSelectionBounds(document, setOf(0), setOf(0))!!
+        assertEquals(0.1f - INK_SELECTION_PADDING, bounds.left, 0.0001f)
+        assertEquals(0.8f + INK_SELECTION_PADDING, bounds.right, 0.0001f)
+        assertEquals(0.1f - INK_SELECTION_PADDING, bounds.top, 0.0001f)
+        assertEquals(0.5f + INK_SELECTION_PADDING, bounds.bottom, 0.0001f)
+
+        assertEquals(
+            "stale indices must be ignored, not crash the box",
+            inkSelectionBounds(document, setOf(0), emptySet()),
+            inkSelectionBounds(document, setOf(0, 99), emptySet()),
+        )
+        assertNull(inkSelectionBounds(document, emptySet(), emptySet()))
+        assertNull(inkSelectionBounds(document, setOf(99), setOf(99)))
     }
 
     @Test

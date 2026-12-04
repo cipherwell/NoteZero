@@ -1,0 +1,1 @@
+Ink lasso selection: circle strokes or shapes on a note to select them, then recolour with the current pen colour/width, delete, or deselect. Selection is shown with an accent box and is undoable; nothing extra is stored. Plus whole-note/page PNG/PDF/print export, encrypted ink, paper templates, two-finger scroll/pinch and zoom from 0.2.x.

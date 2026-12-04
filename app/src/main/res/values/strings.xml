@@ -802,4 +802,11 @@
     <string name="editor_export_note_cancelled">Export cancelled.</string>
     <string name="editor_export_note_too_large">This note is too long to export as one image.</string>
 
+    <!-- Note ink lasso selection (increment 28) -->
+    <string name="editor_ink_selection_count">%1$d selected</string>
+    <string name="editor_ink_delete_selection">Delete selection</string>
+    <string name="editor_ink_recolor_selection">Recolour</string>
+    <string name="editor_ink_deselect">Deselect</string>
+    <string name="editor_ink_selection_hint">Lasso selects ink; use the actions to recolour or delete it.</string>
+
 </resources>

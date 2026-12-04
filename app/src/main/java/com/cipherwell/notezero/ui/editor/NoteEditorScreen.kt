@@ -1135,7 +1135,12 @@ fun NoteEditorScreen(
                         EditorMode.DRAW -> {
                             Text(
                                 text = stringResource(
-                                    if (panMode) R.string.editor_ink_pan_hint else R.string.editor_ink_hint,
+                                    when {
+                                        panMode -> R.string.editor_ink_pan_hint
+                                        state.ink.tool == SketchTool.LASSO ||
+                                            state.ink.hasSelection -> R.string.editor_ink_selection_hint
+                                        else -> R.string.editor_ink_hint
+                                    },
                                 ),
                                 style = NoteZeroType.Caption,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1164,6 +1169,23 @@ fun NoteEditorScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
                                         .testTag("editor_ink_cleared_notice"),
+                                )
+                            }
+                            if (state.ink.hasSelection) {
+                                InkSelectionActions(
+                                    count = state.ink.selectionCount,
+                                    onRecolor = {
+                                        inkClearedNotice = false
+                                        viewModel.recolorInkSelection()
+                                    },
+                                    onDelete = {
+                                        inkClearedNotice = false
+                                        viewModel.deleteInkSelection()
+                                    },
+                                    onDeselect = {
+                                        inkClearedNotice = false
+                                        viewModel.deselectInk()
+                                    },
                                 )
                             }
                             SketchToolRow(
@@ -1363,8 +1385,10 @@ fun NoteEditorScreen(
                                                 },
                                                 onLasso = { polygon ->
                                                     inkClearedNotice = false
-                                                    viewModel.lassoInk(polygon)
+                                                    viewModel.selectInkLasso(polygon)
                                                 },
+                                                selectedStrokes = state.ink.selectedStrokes,
+                                                selectedShapes = state.ink.selectedShapes,
                                                 modifier = Modifier.matchParentSize(),
                                             )
                                         },
@@ -1629,6 +1653,53 @@ private fun noteTemplateTag(template: SketchTemplate): String = when (template) 
     SketchTemplate.RULED -> "editor_ink_template_ruled"
     SketchTemplate.GRID -> "editor_ink_template_grid"
     SketchTemplate.DOTTED -> "editor_ink_template_dotted"
+}
+
+/**
+ * Selection chrome for the note ink lasso: the selected-item count plus the only three actions
+ * the transient selection allows (recolour with the current palette ink/width, delete, deselect).
+ * Recolour/delete are undoable document edits; none of this state is persisted.
+ */
+@Composable
+private fun InkSelectionActions(
+    count: Int,
+    onRecolor: () -> Unit,
+    onDelete: () -> Unit,
+    onDeselect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = NoteZeroSpacing.m),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NoteZeroSpacing.xs),
+    ) {
+        Text(
+            text = stringResource(R.string.editor_ink_selection_count, count),
+            style = NoteZeroType.Caption,
+            color = LocalNoteZeroColors.current.accentText,
+            modifier = Modifier.testTag("editor_ink_selection_count"),
+        )
+        TextButton(
+            onClick = onRecolor,
+            modifier = Modifier.testTag("editor_ink_recolor_selection"),
+        ) {
+            Text(stringResource(R.string.editor_ink_recolor_selection), style = NoteZeroType.Caption)
+        }
+        TextButton(
+            onClick = onDelete,
+            modifier = Modifier.testTag("editor_ink_delete_selection"),
+        ) {
+            Text(stringResource(R.string.editor_ink_delete_selection), style = NoteZeroType.Caption)
+        }
+        TextButton(
+            onClick = onDeselect,
+            modifier = Modifier.testTag("editor_ink_deselect"),
+        ) {
+            Text(stringResource(R.string.editor_ink_deselect), style = NoteZeroType.Caption)
+        }
+    }
 }
 
 internal fun shouldTrashOnLeave(

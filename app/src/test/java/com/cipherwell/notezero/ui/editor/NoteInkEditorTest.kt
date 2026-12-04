@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.cipherwell.notezero.model.Item
 import com.cipherwell.notezero.model.ItemKind
+import com.cipherwell.notezero.model.SketchInk
 import com.cipherwell.notezero.model.SketchInkKind
 import com.cipherwell.notezero.model.SketchShapeKind
 import com.cipherwell.notezero.ui.notes.FakeNoteRepository
@@ -126,6 +127,48 @@ class NoteInkEditorTest {
     }
 
     private fun storedSketch() = repository.itemById("n1")!!.sketch
+
+    private fun clickTag(tag: String) {
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+        composeRule.waitForIdle()
+    }
+
+    /** Draws one stroke in ink-layer pixels (inside the visible Draw viewport). */
+    private fun inkStroke(from: Offset, to: Offset) {
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(from)
+            moveTo(Offset((from.x + to.x) / 2f, (from.y + to.y) / 2f))
+            moveTo(to)
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** A closed rectangular lasso path in ink-layer pixels. */
+    private fun inkLasso(left: Float, top: Float, right: Float, bottom: Float) {
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(Offset(left, top))
+            moveTo(Offset(right, top))
+            moveTo(Offset(right, bottom))
+            moveTo(Offset(left, bottom))
+            moveTo(Offset(left, top))
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    /** Two ink strokes in the visible strip: one selectable on the left, one on the right. */
+    private fun drawTwoStrokes() {
+        inkStroke(Offset(20f, 10f), Offset(90f, 30f))
+        inkStroke(Offset(220f, 10f), Offset(290f, 30f))
+    }
+
+    /** Draws two strokes, then lassos only the left one; the right stroke is never selected. */
+    private fun drawTwoStrokesAndSelectLeft() {
+        drawTwoStrokes()
+        clickTag("sketch_tool_lasso")
+        inkLasso(left = 5f, top = 2f, right = 140f, bottom = 45f)
+    }
 
     @Test
     fun `draw toggle switches to the ink layer and hides text editing`() {
@@ -407,4 +450,111 @@ class NoteInkEditorTest {
         )
         assertNotNull(storedSketch())
     }
+    @Test
+    fun `lasso selects note ink and shows the selection actions without deleting`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        composeRule.onNodeWithTag("editor_ink_recolor_selection").assertExists()
+        composeRule.onNodeWithTag("editor_ink_delete_selection").assertExists()
+        composeRule.onNodeWithTag("editor_ink_deselect").assertExists()
+        composeRule.onNodeWithText(
+            "Lasso selects ink; use the actions to recolour or delete it.",
+        ).assertExists()
+
+        leaveEditor()
+        val sketch = storedSketch()!!
+        assertEquals("the lasso must never delete note ink", 2, sketch.strokes.size)
+        assertTrue(sketch.strokes[0].points.first().x < sketch.strokes[1].points.first().x)
+    }
+
+    @Test
+    fun `lasso over empty paper selects nothing and hides the actions`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokes()
+        clickTag("sketch_tool_lasso")
+
+        inkLasso(left = 150f, top = 2f, right = 200f, bottom = 45f)
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor_ink_delete_selection").assertDoesNotExist()
+    }
+
+    @Test
+    fun `deleting the selection removes only the selected ink`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("editor_ink_delete_selection")
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertDoesNotExist()
+
+        leaveEditor()
+        val sketch = storedSketch()!!
+        assertEquals(1, sketch.strokes.size)
+        assertTrue("the right stroke must remain", sketch.strokes.single().points.first().x > 100f / 320f)
+    }
+
+    @Test
+    fun `undo after deleting the selection restores it`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("editor_ink_delete_selection")
+        clickTag("editor_ink_undo")
+
+        leaveEditor()
+        assertEquals(2, storedSketch()!!.strokes.size)
+    }
+
+    @Test
+    fun `recolouring the selection applies the current palette ink`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("sketch_colour_2")
+        clickTag("editor_ink_recolor_selection")
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertDoesNotExist()
+        leaveEditor()
+        val strokes = storedSketch()!!.strokes
+        assertEquals(2, strokes.size)
+        assertEquals(SketchInk.RED, strokes[0].ink)
+        assertEquals("only the selection is recoloured", SketchInk.BLACK, strokes[1].ink)
+    }
+
+    @Test
+    fun `undo after recolouring restores the previous ink`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("sketch_colour_2")
+        clickTag("editor_ink_recolor_selection")
+        clickTag("editor_ink_undo")
+
+        leaveEditor()
+        assertEquals(SketchInk.BLACK, storedSketch()!!.strokes[0].ink)
+    }
+
+    @Test
+    fun `deselecting clears the selection actions without touching the ink`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertExists()
+
+        clickTag("editor_ink_deselect")
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor_ink_deselect").assertDoesNotExist()
+        leaveEditor()
+        assertEquals(2, storedSketch()!!.strokes.size)
+    }
+
 }

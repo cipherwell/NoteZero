@@ -61,8 +61,9 @@ Sources (studied 2026-12-02):
    *Increment 24:* pinch-to-zoom and two-finger pan directly on the page. *Increment 25:* explicit
    unencrypted current-page PNG/PDF export including ink/paper (viewport capture). *Increment 26:*
    system Print of that page via an in-memory A4 print adapter (generic job name). *Increment 27:*
-   whole-note scroll-stitched PNG and multi-page A4 PDF/print with restored scroll/zoom. Remaining:
-   fixed page geometry/no-reflow anchoring.
+   whole-note scroll-stitched PNG and multi-page A4 PDF/print with restored scroll/zoom.
+   *Increment 28:* lasso selection with recolour/delete and undo (selection is transient;
+   move/duplicate still queued). Remaining: move selected ink, fixed page geometry/no-reflow.
 2. **Toolbox depth** — lasso selection/move/recolour, straight-line/ruler/shape previews, pressure
    curves, per-note ink defaults, note covers/templates.
 3. **Media and audio** — encrypted image/scan insertion, audio recording + playback pinned to

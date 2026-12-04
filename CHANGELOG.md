@@ -9,6 +9,13 @@ Adds whole-note export and print: scroll-stitched capture at 100% zoom, one long
 multi-page A4 PDF/print, with restored scroll/zoom and the same explicit unencrypted warnings
 and no-cache rules. See the increment-27 notes below. Reproducible APK/AAB refreshed.
 
+## [0.2.2] — ink lasso selection (2026-12-04)
+
+Note ink lasso now selects enclosed strokes/shapes instead of deleting them immediately; a
+visible accent bounding box and action row let you recolour with the current palette ink/width,
+delete, or deselect, with undo/redo. Selection is transient and never persisted. The standalone
+drawing studio keeps its original lasso-delete behaviour. See increment-28 notes below.
+
 ## [Unreleased] — whole-note export and print (2026-12-04, increment 27)
 
 ### Added
