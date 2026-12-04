@@ -3,6 +3,14 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [0.2.0] — note-first release (2026-12-03)
+
+The note-first pivot: encrypted vector ink directly on notes, paper templates, Draw-mode
+navigation (two-finger scroll, pinch zoom, zoom controls/Pan), and explicit current-page
+PNG/PDF/print export with ink and paper. Standalone blank-PDF and drawing creation were removed;
+imported documents/legacy drawings remain readable. 1566 unit tests / 126 classes and 43/43
+instrumented tests; reproducible APK/AAB; offline-only, no account/cloud/network.
+
 ## [Unreleased] — system Print for ink-inclusive note page (2026-12-03, increment 26)
 
 ### Added

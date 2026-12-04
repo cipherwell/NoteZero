@@ -6,7 +6,7 @@
 underneath.** No account. No cloud. No network permission. Your notes never leave the device
 except through your own encrypted backup or an explicit unencrypted export you confirm.
 
-> Status: **note-first pivot (increment 26)** — 2026-12-03.
+> Status: **v0.2.0 note-first release (increment 26)** — 2026-12-03.
 > NoteZero is now built around **one note canvas**, inspired by Notability's interaction model
 > but fully local and encrypted: typed Markdown notes now carry an **encrypted vector ink layer
 > drawn directly over the note** — pen, highlighter, eraser, lasso and shapes — with undo/redo,

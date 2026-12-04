@@ -1,0 +1,1 @@
+Note-first release: draw directly on notes with encrypted pen/highlighter/eraser/lasso/shapes, paper templates, one-finger draw + two-finger scroll/pinch, zoom and pan, and export or print the current page with ink and paper behind an explicit unencrypted warning. Standalone drawing/blank-PDF creation was removed; imported PDFs/e-books and legacy drawings remain readable.

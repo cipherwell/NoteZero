@@ -1538,3 +1538,42 @@ Scope: close the export/print pair for the current note page. Contract addendum:
 - Full-note/paged export and print remain queued with fixed page geometry.
 - Native PrintDocumentAdapter/print-service interop is device-only coverage; Robolectric tests
   inject the print gateway.
+
+---
+
+## 32. v0.2.0 note-first release (2026-12-03)
+
+Milestone release wrapping increments 19–26: encrypted vector ink on notes, paper templates,
+two-finger scroll/pinch, zoom/Pan, and explicit current-page PNG/PDF/print export including ink
+and paper. Standalone blank-PDF and drawing creation remain removed; imported PDFs/e-books and
+legacy drawings remain readable.
+
+### 32.1 Release state
+
+| Check | Result |
+|---|---|
+| Version | `versionCode 2`, `versionName 0.2.0` |
+| Unit | **1566 tests / 0 failures / 0 errors / 0 skipped** (126 classes) |
+| Instrumented | **OK (43 tests)** |
+| CI | green at the last pre-release commit; release commit runs the same suite |
+| Security | offline guard OK; token lint clean; only `USE_BIOMETRIC` permission; no account/cloud/network/AI |
+| Docs | README/CHANGELOG/ROADMAP/TESTING/STRINGS/NOTABILITY-PIVOT; CONTRACTS PHASE19/20; VERIFICATION §19–§32 |
+| Mobile | v0.2.0 installed on the Pixel over the existing vault (`versionCode 2`, `versionName 0.2.0`), app launched, no crash entries; vault preserved |
+
+### 32.2 Artifacts (reproducible)
+
+| Check | Result |
+|---|---|
+| APK | `releases/notezero-0.2.0-release.apk` — sha256 `f1a01c2cf534ed5b5bf797f10c2cdd81d3f0a9e49bcfc4230aefb942bce41e87` |
+| AAB | `releases/notezero-0.2.0-release.aab` — sha256 `2a21fe2c37736e398166163eae35bd9e9b1385aeb46133ee9636fc937a8dd769` |
+| Signing | Cipherwell certificate `FA:CA:DD:67:…:92:78` unchanged |
+| Tag/release | `v0.2.0` tag and GitHub release with APK/AAB |
+
+### 32.3 Residual roadmap (explicit; not in v0.2.0)
+
+1. Fixed page geometry/pagination so ink cannot reflow when typed text changes.
+2. Full-note PDF/print (current export/print is a single viewport), PrintManager polish.
+3. Lasso select/move/recolour and richer toolbox (ruler/pressure).
+4. Encrypted audio recording/media attached to notes; imported PDFs as note pages.
+5. Offline handwriting search/OCR; accessibility pass for drawing/TalkBack.
+6. F-Droid publication window (2027-02-15), store assets.
