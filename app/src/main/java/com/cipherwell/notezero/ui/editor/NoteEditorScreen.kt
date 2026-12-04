@@ -1178,6 +1178,10 @@ fun NoteEditorScreen(
                                         inkClearedNotice = false
                                         viewModel.recolorInkSelection()
                                     },
+                                    onDuplicate = {
+                                        inkClearedNotice = false
+                                        viewModel.duplicateInkSelection()
+                                    },
                                     onDelete = {
                                         inkClearedNotice = false
                                         viewModel.deleteInkSelection()
@@ -1386,6 +1390,10 @@ fun NoteEditorScreen(
                                                 onLasso = { polygon ->
                                                     inkClearedNotice = false
                                                     viewModel.selectInkLasso(polygon)
+                                                },
+                                                onMoveSelection = { dx, dy ->
+                                                    inkClearedNotice = false
+                                                    viewModel.moveInkSelection(dx, dy)
                                                 },
                                                 selectedStrokes = state.ink.selectedStrokes,
                                                 selectedShapes = state.ink.selectedShapes,
@@ -1656,14 +1664,15 @@ private fun noteTemplateTag(template: SketchTemplate): String = when (template) 
 }
 
 /**
- * Selection chrome for the note ink lasso: the selected-item count plus the only three actions
- * the transient selection allows (recolour with the current palette ink/width, delete, deselect).
- * Recolour/delete are undoable document edits; none of this state is persisted.
+ * Selection chrome for the note ink lasso: the selected-item count plus the only actions the
+ * transient selection allows (recolour with the current palette ink/width, duplicate, delete,
+ * deselect). Recolour/duplicate/delete are undoable document edits; none of this state is persisted.
  */
 @Composable
 private fun InkSelectionActions(
     count: Int,
     onRecolor: () -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onDeselect: () -> Unit,
 ) {
@@ -1686,6 +1695,12 @@ private fun InkSelectionActions(
             modifier = Modifier.testTag("editor_ink_recolor_selection"),
         ) {
             Text(stringResource(R.string.editor_ink_recolor_selection), style = NoteZeroType.Caption)
+        }
+        TextButton(
+            onClick = onDuplicate,
+            modifier = Modifier.testTag("editor_ink_duplicate_selection"),
+        ) {
+            Text(stringResource(R.string.editor_ink_duplicate_selection), style = NoteZeroType.Caption)
         }
         TextButton(
             onClick = onDelete,

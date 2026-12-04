@@ -1663,3 +1663,42 @@ Contract: `docs/CONTRACTS-PHASE22.md`; implementation: `SketchEditorState`, `Edi
 
 - Selection **move/drag/duplicate** is queued.
 - Fixed page geometry/no-reflow, audio/media, OCR/accessibility and F-Droid remain.
+
+---
+
+## 35. Increment 29 — move and duplicate note-ink selection (2026-12-04)
+
+Scope: complete lasso selection editing. Contract: `docs/CONTRACTS-PHASE23.md`; model/overlay/
+editor changes on top of Phase-22.
+
+### 35.1 Implementation
+
+| Check | Result |
+|---|---|
+| Move | `SketchEditorState.moveSelection(dx,dy)` translates selected strokes/shapes with page clamping; one undo step; selection indices preserved; no-op for zero/non-finite/fully-clamped moves |
+| Drag UX | With Lasso + selection, a drag starting inside the padded accent box moves the selection with a **live translated preview**; one commit on release; drags outside still lasso; two-finger navigation cancels a pending move |
+| Duplicate | `duplicateSelection(0.02,0.02)` copies selected ink, appends, selects the copies, one undo; bounded/no-op at document limits; action tag `editor_ink_duplicate_selection` |
+| Persistence | selection/move/duplicate are transient; document edits are autosaved/undoable; no payload/file changes; studio unchanged |
+| Tests | Model/VM/Robolectric move/duplicate tests; full **1627 unit / 0 failures / 130 classes**; **43/43 instrumented** |
+
+### 35.2 Emulator device QA
+
+| Step | Evidence |
+|---|---|
+| Select + drag | lassoed a stroke, dragged inside the accent box: box/ink moved with live preview; Undo enabled |
+| Duplicate/action row | selection row showed **1 selected / Recolour / Duplicate / Delete selection / Deselect**; moved box remained selected for follow-up drags (`74-note-ink-move-duplicate`) |
+| Undo/redo | after move/duplicate the document change is one undo step (Robolectric asserts; device Undo enabled) |
+| No side effects | selecting/moving does not autosave the selection or create files; only the ink document edit is saved |
+
+### 35.3 Release
+
+| Check | Result |
+|---|---|
+| Reproducible APK | **REPRODUCIBLE** — sha256 `ed9da0adc97fde31980bd9512b0aec56db88e0befa951fad884284980cc6a0e5` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `8216f118aee3a2eaf12b4c69fd817895696c979193160c34fd067952416556ef` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 35.4 Residual
+
+- Resize/rotate handles and multi-page selection are not implemented.
+- Fixed page geometry/no-reflow, audio/media, OCR/accessibility, F-Droid remain.

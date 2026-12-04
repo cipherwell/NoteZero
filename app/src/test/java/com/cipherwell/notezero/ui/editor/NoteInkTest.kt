@@ -1,5 +1,6 @@
 package com.cipherwell.notezero.ui.editor
 
+import androidx.compose.ui.geometry.Offset
 import com.cipherwell.notezero.data.VaultStatus
 import com.cipherwell.notezero.model.Item
 import com.cipherwell.notezero.model.ItemKind
@@ -274,6 +275,52 @@ class NoteInkTest {
         repository.setStatus(VaultStatus.LOCKED)
         advanceUntilIdle()
         assertFalse("lock drops the transient selection", viewModel.state.value.ink.hasSelection)
+    }
+
+
+    @Test
+    fun `moving the ink selection is one dirty undoable edit that keeps the selection`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes + strokeAt(0.9f).strokes))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        val selectedBefore = viewModel.state.value.ink.selectedStrokes
+        viewModel.moveInkSelection(0.05f, 0.05f)
+
+        val moved = viewModel.state.value.ink
+        assertEquals(1, moved.undoStack.size)
+        assertEquals(selectedBefore, moved.selectedStrokes)
+        assertEquals(0.25f, moved.document.strokes.first().points.first().x, 1e-6f)
+        assertEquals(0.55f, moved.document.strokes.first().points.first().y, 1e-6f)
+        assertEquals(0.9f, moved.document.strokes.last().points.first().y, 1e-6f)
+        assertTrue("a move is a persisted document edit", viewModel.state.value.inkDirty)
+
+        viewModel.undoInk()
+        assertEquals(0.2f, viewModel.state.value.ink.document.strokes.first().points.first().x, 1e-6f)
+        assertFalse(viewModel.state.value.ink.hasSelection)
+    }
+
+    @Test
+    fun `duplicating the ink selection appends copies selects them and is undoable`() = runTest(dispatcher) {
+        seed(ink = SketchDocument(strokes = strokeAt(0.5f).strokes))
+        val viewModel = EditorViewModel(repository, "n1")
+        advanceUntilIdle()
+
+        viewModel.selectInkLasso(squarePolygon())
+        viewModel.duplicateInkSelection()
+
+        val duplicated = viewModel.state.value.ink
+        assertEquals(2, duplicated.document.strokes.size)
+        assertEquals(setOf(1), duplicated.selectedStrokes)
+        assertEquals(0.22f, duplicated.document.strokes[1].points.first().x, 1e-6f)
+        assertEquals(0.52f, duplicated.document.strokes[1].points.first().y, 1e-6f)
+        assertTrue(viewModel.state.value.inkDirty)
+        assertEquals(1, duplicated.undoStack.size)
+
+        viewModel.undoInk()
+        assertEquals(1, viewModel.state.value.ink.document.strokes.size)
+        assertFalse(viewModel.state.value.ink.hasSelection)
     }
 
     @Test
@@ -556,6 +603,13 @@ class NoteInkTest {
         )
         assertNull(inkSelectionBounds(document, emptySet(), emptySet()))
         assertNull(inkSelectionBounds(document, setOf(99), setOf(99)))
+
+        val translated = translateSelectionBounds(bounds, Offset(0.1f, -0.05f))
+        assertEquals(bounds.left + 0.1f, translated.left, 0.0001f)
+        assertEquals(bounds.top - 0.05f, translated.top, 0.0001f)
+        val clamped = translateSelectionBounds(bounds, Offset(0.9f, 0.9f))
+        assertEquals(1f, clamped.right, 0.0001f)
+        assertEquals(1f, clamped.bottom, 0.0001f)
     }
 
     @Test

@@ -807,6 +807,9 @@
     <string name="editor_ink_delete_selection">Delete selection</string>
     <string name="editor_ink_recolor_selection">Recolour</string>
     <string name="editor_ink_deselect">Deselect</string>
-    <string name="editor_ink_selection_hint">Lasso selects ink; use the actions to recolour or delete it.</string>
+    <string name="editor_ink_selection_hint">Drag selected ink to move it; use actions to recolour, duplicate or delete.</string>
+
+    <!-- Move/duplicate ink selection (increment 29) -->
+    <string name="editor_ink_duplicate_selection">Duplicate</string>
 
 </resources>

@@ -344,6 +344,12 @@ class EditorViewModel(
     /** Recolours the selection with the palette colour/width currently chosen in the toolbox. */
     fun recolorInkSelection() = updateInk { it.recolorSelection(it.ink, it.width) }
 
+    /** Drag-moves the selected ink by a normalised delta; one autosaved undoable document edit. */
+    fun moveInkSelection(dx: Float, dy: Float) = updateInk { it.moveSelection(dx, dy) }
+
+    /** Duplicates the selected ink (offset copies) and selects the copies; undoable. */
+    fun duplicateInkSelection() = updateInk { it.duplicateSelection() }
+
     fun clearInk() = updateInk { it.clearContent() }
 
     fun undoInk() = updateInk { it.undo() }

@@ -157,6 +157,17 @@ class NoteInkEditorTest {
         composeRule.waitForIdle()
     }
 
+    /** One-finger drag in ink-layer pixels (starts inside the selection box to move it). */
+    private fun inkDrag(from: Offset, to: Offset) {
+        composeRule.onNodeWithTag("editor_ink_layer").performTouchInput {
+            down(from)
+            moveTo(Offset((from.x + to.x) / 2f, (from.y + to.y) / 2f))
+            moveTo(to)
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
     /** Two ink strokes in the visible strip: one selectable on the left, one on the right. */
     private fun drawTwoStrokes() {
         inkStroke(Offset(20f, 10f), Offset(90f, 30f))
@@ -461,7 +472,7 @@ class NoteInkEditorTest {
         composeRule.onNodeWithTag("editor_ink_delete_selection").assertExists()
         composeRule.onNodeWithTag("editor_ink_deselect").assertExists()
         composeRule.onNodeWithText(
-            "Lasso selects ink; use the actions to recolour or delete it.",
+            "Drag selected ink to move it; use actions to recolour, duplicate or delete.",
         ).assertExists()
 
         leaveEditor()
@@ -555,6 +566,108 @@ class NoteInkEditorTest {
         composeRule.onNodeWithTag("editor_ink_deselect").assertDoesNotExist()
         leaveEditor()
         assertEquals(2, storedSketch()!!.strokes.size)
+    }
+
+    @Test
+    fun `dragging inside the selection moves it in one undo step`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertExists()
+
+        // Start inside the left selection box and drag it right (kept in the visible strip).
+        inkDrag(from = Offset(40f, 8f), to = Offset(100f, 14f))
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        leaveEditor()
+        val strokes = storedSketch()!!.strokes
+        assertEquals("moving must not add or remove ink", 2, strokes.size)
+        val movedX = strokes[0].points.first().x
+        assertTrue("the selected stroke moved right; x=$movedX", movedX > 0.2f)
+        assertTrue("the unselected stroke stayed put", strokes[1].points.first().x > 0.6f)
+    }
+
+    @Test
+    fun `undo after dragging restores the ink position`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        inkDrag(from = Offset(40f, 8f), to = Offset(100f, 14f))
+        clickTag("editor_ink_undo")
+
+        leaveEditor()
+        val firstX = storedSketch()!!.strokes.first().points.first().x
+        assertTrue("undo must restore the pre-drag x; x=$firstX", firstX < 0.1f)
+    }
+
+    @Test
+    fun `dragging outside the selection still lassos new ink`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        // Start outside the left box and lasso the right stroke instead of moving.
+        inkLasso(left = 200f, top = 2f, right = 310f, bottom = 45f)
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+
+        clickTag("editor_ink_delete_selection")
+        leaveEditor()
+        val remaining = storedSketch()!!.strokes
+        assertEquals("the newly lassoed right stroke is deleted", 1, remaining.size)
+        assertTrue(
+            "the left stroke must not have moved, so it is still at its original x",
+            remaining.single().points.first().x < 0.1f,
+        )
+    }
+
+    @Test
+    fun `duplicate adds offset copies and selects them`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("editor_ink_duplicate_selection")
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        leaveEditor()
+        val strokes = storedSketch()!!.strokes
+        assertEquals(3, strokes.size)
+        assertTrue(
+            "the copy is offset by the default 0.02",
+            strokes.any { it.points.first().x > 0.07f && it.points.first().x < 0.1f },
+        )
+    }
+
+    @Test
+    fun `undo after duplicating removes the copies`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        clickTag("editor_ink_duplicate_selection")
+        clickTag("editor_ink_undo")
+
+        leaveEditor()
+        assertEquals(2, storedSketch()!!.strokes.size)
+    }
+
+    @Test
+    fun `consecutive drags move from the updated selection box`() {
+        openEditor(body = "")
+        enterDrawMode()
+        drawTwoStrokesAndSelectLeft()
+
+        // The selection action row shrinks the Robolectric Draw viewport to a few pixels, so the
+        // drag origin must stay in the visible top strip of the page box.
+        inkDrag(from = Offset(40f, 8f), to = Offset(100f, 12f))
+        // The moved box now covers x≈0.24..0.48; start inside it (but outside the old box).
+        inkDrag(from = Offset(120f, 8f), to = Offset(180f, 12f))
+
+        composeRule.onNodeWithTag("editor_ink_selection_count").assertTextEquals("1 selected")
+        leaveEditor()
+        val firstX = storedSketch()!!.strokes.first().points.first().x
+        assertTrue("both drags must move the same selection; x=$firstX", firstX > 0.4f)
     }
 
 }

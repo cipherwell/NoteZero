@@ -1,0 +1,1 @@
+Ink selection editing: drag lasso-selected ink to move it with a live preview and one undo step, or duplicate the selection. Recolour/delete/deselect remain, selection is transient, and the drawing studio is unchanged. Plus encrypted ink, paper templates, two-finger scroll/pinch, zoom/Pan and page/whole-note export/print from 0.2.x.

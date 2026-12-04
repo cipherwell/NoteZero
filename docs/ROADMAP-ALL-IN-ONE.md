@@ -27,9 +27,10 @@ Pivot increments:
   multi-page A4 PDF/print; bounded memory and restored scroll/zoom.
 - **Increment 28 (shipped):** note ink **lasso selection** with accent box, recolour/delete/deselect
   and undo/redo; selection is transient; studio lasso-delete unchanged.
-- **Next:** move/drag selected ink; fixed page geometry that keeps ink stable when typed content
-  reflows; audio recording encrypted to notes; imported PDFs as note pages; offline handwriting
-  search/OCR; accessibility.
+- **Increment 29 (shipped):** drag selected ink to **move** with live preview/single undo; **duplicate**
+  selection (copies selected); no-ops at bounds.
+- **Next:** fixed page geometry that keeps ink stable when typed content reflows; audio recording
+  encrypted to notes; imported PDFs as note pages; offline handwriting search/OCR; accessibility.
 
 Guiding rules:
 - **Notes first.** The app opens on the Notes list; the workspace surfaces (Library, readers,

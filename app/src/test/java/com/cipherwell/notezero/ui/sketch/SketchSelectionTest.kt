@@ -49,6 +49,8 @@ class SketchSelectionTest {
         SketchPoint(left, bottom),
     )
 
+    private fun fullPage(): List<SketchPoint> = square(0f, 0f, 1f, 1f)
+
     @Test
     fun `lasso selects enclosed ink without deleting it or pushing history`() {
         val editor = SketchEditorState(document = document())
@@ -171,6 +173,128 @@ class SketchSelectionTest {
             .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
         assertTrue(withRedo.hasSelection && withRedo.canRedo)
         assertFalse(withRedo.redo().hasSelection)
+    }
+
+
+    @Test
+    fun `move selection translates selected ink keeps indices and is one undo step`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+        assertTrue(editor.hasSelection)
+
+        val moved = editor.moveSelection(0.05f, -0.1f)
+
+        assertEquals("one undo entry for the whole move", 1, moved.undoStack.size)
+        assertEquals("move keeps the same indices", editor.selectedStrokes, moved.selectedStrokes)
+        assertEquals(editor.selectedShapes, moved.selectedShapes)
+        assertEquals(0.25f, moved.document.strokes[0].points.first().x, 1e-6f)
+        assertEquals(0.1f, moved.document.strokes[0].points.first().y, 1e-6f)
+        assertEquals("unselected ink must not move", editor.document.strokes[2], moved.document.strokes[2])
+        assertEquals(0.5f, moved.document.shapes[0].start.x, 1e-6f)
+        assertEquals(0.35f, moved.document.shapes[0].start.y, 1e-6f)
+        assertEquals(0.85f, moved.document.shapes[1].start.x, 1e-6f)
+
+        val undone = moved.undo()
+        assertEquals(editor.document, undone.document)
+        assertFalse(undone.hasSelection)
+
+        val redone = undone.redo()
+        assertEquals(moved.document, redone.document)
+        assertFalse(redone.hasSelection)
+    }
+
+    @Test
+    fun `move selection clamps to the page and is a no-op when nothing moves`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(fullPage())
+        val moved = editor.moveSelection(0.9f, 0.9f)
+
+        moved.document.strokes.forEach { stroke ->
+            stroke.points.forEach { point ->
+                assertEquals(1f, point.x, 1e-6f)
+                assertEquals(1f, point.y, 1e-6f)
+            }
+        }
+        moved.document.shapes.forEach { shape ->
+            assertEquals(1f, shape.start.x, 1e-6f)
+            assertEquals(1f, shape.end.y, 1e-6f)
+        }
+        assertEquals(editor.selectionCount, moved.selectionCount)
+        assertEquals(1, moved.undoStack.size)
+
+        val noSelection = SketchEditorState(document = document())
+        assertSame(noSelection, noSelection.moveSelection(0.1f, 0.1f))
+        assertSame(editor, editor.moveSelection(0f, 0f))
+        assertSame(editor, editor.moveSelection(Float.NaN, 0.1f))
+
+        // Already pinned to the bottom-right corner: a further move adds no undo step.
+        val atEdge = SketchEditorState(
+            document = SketchDocument(
+                strokes = listOf(
+                    SketchStroke(
+                        points = listOf(SketchPoint(1f, 1f), SketchPoint(1f, 1f)),
+                        ink = SketchInk.BLACK,
+                        width = SketchWidth.MEDIUM,
+                    ),
+                ),
+            ),
+        ).selectLasso(square(-0.1f, -0.1f, 1.1f, 1.1f))
+        assertTrue(atEdge.hasSelection)
+        assertSame(atEdge, atEdge.moveSelection(0.2f, 0.2f))
+    }
+
+    @Test
+    fun `duplicate selection appends offset copies selects them and is one undo step`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+
+        val duplicated = editor.duplicateSelection()
+
+        assertEquals(5, duplicated.document.strokes.size)
+        assertEquals(3, duplicated.document.shapes.size)
+        assertEquals("the copies are the new selection", setOf(3, 4), duplicated.selectedStrokes)
+        assertEquals(setOf(2), duplicated.selectedShapes)
+        assertEquals(3, duplicated.selectionCount)
+        assertEquals(1, duplicated.undoStack.size)
+        assertEquals("originals keep their geometry", editor.document.strokes[0], duplicated.document.strokes[0])
+        assertEquals(
+            0.2f + 0.02f,
+            duplicated.document.strokes[3].points.first().x,
+            1e-6f,
+        )
+        assertEquals(
+            0.2f + 0.02f,
+            duplicated.document.strokes[3].points.first().y,
+            1e-6f,
+        )
+        assertEquals(0.45f + 0.02f, duplicated.document.shapes[2].start.x, 1e-6f)
+
+        val undone = duplicated.undo()
+        assertEquals(editor.document, undone.document)
+        assertFalse(undone.hasSelection)
+
+        val redone = undone.redo()
+        assertEquals(duplicated.document, redone.document)
+    }
+
+    @Test
+    fun `duplicate selection clamps the offset and no-ops without a selection`() {
+        val editor = SketchEditorState(document = document())
+            .selectLasso(square(0.1f, 0.1f, 0.55f, 0.55f))
+
+        val duplicated = editor.duplicateSelection(offsetX = 0.9f, offsetY = 0.9f)
+        val copies = duplicated.document.strokes.drop(editor.document.strokes.size)
+        assertEquals(2, copies.size)
+        copies.forEach { stroke ->
+            stroke.points.forEach { point ->
+                assertEquals(1f, point.x, 1e-6f)
+                assertEquals(1f, point.y, 1e-6f)
+            }
+        }
+
+        val noSelection = SketchEditorState(document = document())
+        assertSame(noSelection, noSelection.duplicateSelection())
+        assertSame(editor, editor.duplicateSelection(Float.NaN, 0.02f))
     }
 
     @Test

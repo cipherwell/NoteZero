@@ -9,6 +9,12 @@ Adds whole-note export and print: scroll-stitched capture at 100% zoom, one long
 multi-page A4 PDF/print, with restored scroll/zoom and the same explicit unencrypted warnings
 and no-cache rules. See the increment-27 notes below. Reproducible APK/AAB refreshed.
 
+## [0.2.3] — move/duplicate ink selection (2026-12-04)
+
+Lasso selection can now be dragged to move (live preview, one undo step) and duplicated with a
+new action; selected copies stay selected. Selection remains transient, the studio is unchanged,
+and all actions are no-ops at page/document bounds. See increment-29 notes below.
+
 ## [0.2.2] — ink lasso selection (2026-12-04)
 
 Note ink lasso now selects enclosed strokes/shapes instead of deleting them immediately; a

@@ -189,6 +189,81 @@ data class SketchEditorState(
         return if (next == document) clearSelection() else push(next)
     }
 
+    /**
+     * Translates every selected stroke point and shape endpoint by ([dx], [dy]) as one undoable
+     * document mutation. Points are clamped into the page independently, so a selection pushed
+     * against an edge stops there. The (unchanged) selection indices are re-applied after the
+     * push because [push] clears them for every mutation; the editor keeps showing the moved box.
+     */
+    fun moveSelection(dx: Float, dy: Float): SketchEditorState {
+        if (!hasSelection) return this
+        if (!dx.isFinite() || !dy.isFinite()) return this
+        if (dx == 0f && dy == 0f) return this
+        val strokes = document.strokes.mapIndexed { index, stroke ->
+            if (index in selectedStrokes) {
+                stroke.copy(points = stroke.points.map { translate(it, dx, dy) })
+            } else {
+                stroke
+            }
+        }
+        val shapes = document.shapes.mapIndexed { index, shape ->
+            if (index in selectedShapes) {
+                shape.copy(start = translate(shape.start, dx, dy), end = translate(shape.end, dx, dy))
+            } else {
+                shape
+            }
+        }
+        val next = document.copy(strokes = strokes, shapes = shapes)
+        // Fully clamped against the page edge: nothing visibly moved, so do not add an undo step.
+        if (next == document) return this
+        return push(next).copy(
+            selectedStrokes = selectedStrokes,
+            selectedShapes = selectedShapes,
+        )
+    }
+
+    /**
+     * Copies the selected strokes/shapes, offsets the copies by ([offsetX], [offsetY]) (clamped
+     * into the page), appends them as one undoable document mutation and selects the copies.
+     * Input that would exceed the frozen [SketchDocument] bounds is dropped instead of throwing.
+     */
+    fun duplicateSelection(offsetX: Float = 0.02f, offsetY: Float = 0.02f): SketchEditorState {
+        if (!hasSelection) return this
+        if (!offsetX.isFinite() || !offsetY.isFinite()) return this
+        val strokeIndices = selectedStrokes.filter { it in document.strokes.indices }.sorted()
+        val shapeIndices = selectedShapes.filter { it in document.shapes.indices }.sorted()
+        if (strokeIndices.isEmpty() && shapeIndices.isEmpty()) return clearSelection()
+        if (document.strokes.size + strokeIndices.size > SketchDocument.MAX_STROKES) return this
+        if (document.shapes.size + shapeIndices.size > SketchDocument.MAX_SHAPES) return this
+        val strokeCopies = strokeIndices.map { index ->
+            val stroke = document.strokes[index]
+            stroke.copy(points = stroke.points.map { translate(it, offsetX, offsetY) })
+        }
+        val copiedPoints = strokeCopies.sumOf { it.points.size }
+        val totalPoints = document.strokes.sumOf { it.points.size } + copiedPoints
+        if (totalPoints > SketchDocument.MAX_TOTAL_POINTS) return this
+        val shapeCopies = shapeIndices.map { index ->
+            val shape = document.shapes[index]
+            shape.copy(
+                start = translate(shape.start, offsetX, offsetY),
+                end = translate(shape.end, offsetX, offsetY),
+            )
+        }
+        val next = document.copy(
+            strokes = document.strokes + strokeCopies,
+            shapes = document.shapes + shapeCopies,
+        )
+        return push(next).copy(
+            selectedStrokes = strokeCopies.indices
+                .mapTo(LinkedHashSet()) { document.strokes.size + it },
+            selectedShapes = shapeCopies.indices
+                .mapTo(LinkedHashSet()) { document.shapes.size + it },
+        )
+    }
+
+    private fun translate(point: SketchPoint, dx: Float, dy: Float): SketchPoint =
+        SketchGeometry.clamp(SketchPoint(point.x + dx, point.y + dy))
+
     /** Clears the page content but keeps the paper template; undoable. */
     fun clearContent(): SketchEditorState {
         if (document.isEmpty) return this
