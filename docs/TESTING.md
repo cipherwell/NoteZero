@@ -55,6 +55,7 @@ CI runs `assembleDebug`, `testDebugUnitTest`, and `check-offline.sh --gradle` on
 | Two-finger scroll | 1 Robolectric multi-touch | Two-pointer drag scrolls without committing ink |
 | Zoom/pan | 1 Robolectric UI | Zoom 100→150→100, Pan surface, Fit reset, drawing while zoomed persists |
 | Pinch zoom | 1 Robolectric UI + 1 gesture unit | Two-pointer pinch reports transforms/zoom, commits no ink |
+| Page export | 6 JVM + 17 Robolectric | Warning gate, PNG/PDF writes, names, capture/write/lock failures, no attachment; viewport capture of ink/paper |
 | `SketchExportNamingTest` + `SketchStudioExportTest` | 8 + 10 | Filename bounds/fallbacks; warning/empty/cancel/write current-document/lock flow with fake renderer+gateway |
 | Instrumented `SketchExportInstrumentedTest` | 5 | Real PNG signature/decode/bounds, real PDF one A4 page via PdfRenderer, empty fail-closed, hostile input, no plaintext cache |
 
@@ -99,7 +100,7 @@ CI runs `assembleDebug`, `testDebugUnitTest`, and `check-offline.sh --gradle` on
 | `ui.code.CodeQuickOpenTest` + `CodeQuickOpenScreenTest` | 7 + 7 | Filtering/ordering, locked/hidden exclusion, dialog open/empty state, opening activates/creates a tab |
 | `ui.code.CodeTemplatesTest` + `NewCodeFileDialogTest` | 5 + 9 | Template name/extension/body swaps, format/template mismatch -> blank body, cancel creates nothing |
 | `ui.code.CodeEditorScreenTest` / `CodeEditorViewModelTest` / `CodeWorkspaceViewModelTest` | 17 / 37 / 26 | Split-preview gating, editor behaviour unchanged, workspace create-body/quick-open state, existing tags |
-| Full suite | **1538 / 0 failures / 124 classes** | No regressions in notes/reader/PDF/workspace/library suites |
+| Full suite | **1561 / 0 failures / 126 classes** | No regressions in notes/reader/PDF/workspace/library suites |
 
 ## Backup-flow tests (Phase-2 SAF gap)
 
@@ -137,11 +138,11 @@ Commands:
   logs, auto-lock triggers on background/timeout; the SAF picker background is deferred
   without cancelling the idle timeout and later background locks still lock.
 
-## Current measured baseline (2026-12-03, increment 24)
+## Current measured baseline (2026-12-03, increment 25)
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit (JVM + Robolectric) | `./gradlew :app:testDebugUnitTest` | **1538 tests / 0 failures / 0 errors / 0 skipped** (124 classes) |
+| Unit (JVM + Robolectric) | `./gradlew :app:testDebugUnitTest` | **1561 tests / 0 failures / 0 errors / 0 skipped** (126 classes) |
 | Instrumented (emulator) | `adb shell am instrument -w com.cipherwell.notezero.test/androidx.test.runner.AndroidJUnitRunner` | **OK (43 tests)** incl. the note-ink E2E flow |
 | Offline guarantee | `./scripts/check-offline.sh --gradle` | exit 0 |
 | Release signing | `apksigner verify --print-certs app-release.apk` | NoteZero upload key SHA-256 `FA:CA:DD:67:…:92:78` |

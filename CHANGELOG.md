@@ -3,6 +3,29 @@
 All notable changes to NoteZero are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## [Unreleased] — ink-inclusive note page export (2026-12-03, increment 25)
+
+### Added
+- Note editor overflow **Export page**: explicit UNENCRYPTED warning, then **PNG image** or
+  **PDF document** of the current rendered page view — typed content, paper template and the
+  encrypted ink layer as displayed. Edit mode switches to Preview first so the raw Markdown
+  source is never exported silently; Preview/Draw keep their rendering (Draw zoom/pan included).
+- In-memory capture of the preview viewport, PNG compression or one A4 PDF page; SAF
+  CreateDocument with the usual external-activity bracket; re-checks UNLOCKED/item present before
+  capture and before write; recycles bitmaps/bytes; no cache/sidecar/attachment; no logging.
+- Sanitised `<title>-page.png/pdf` names, fallback `note-page`; viewport/long-note limitation
+  documented.
+- Tests: 6 naming JVM + 17 Robolectric flow tests; full **1561 unit / 0 failures / 126 classes**,
+  **43/43 instrumented**.
+- Docs: README/ROADMAP/TESTING/STRINGS/NOTABILITY-PIVOT/fastlane, CONTRACTS-PHASE20,
+  VERIFICATION §30, screenshots 65–67.
+
+### Verified (measured)
+- Emulator: exported an inked note page as PNG and PDF; PNG visibly contained the stroke; PDF
+  `pdfinfo` reported **1 page, A4 595×842 pt**, rendered page showed the ink. Attachment list/cache
+  stayed free of export files.
+- Reproducible hashes in VERIFICATION §30.
+
 ## [Unreleased] — pinch-to-zoom on the note page (2026-12-03, increment 24)
 
 ### Added

@@ -1,5 +1,7 @@
 package com.cipherwell.notezero.ui.editor
 
+import android.graphics.Rect
+import android.net.Uri
 import com.cipherwell.notezero.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -54,6 +56,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cipherwell.notezero.data.NoteRepository
+import com.cipherwell.notezero.data.VaultStatus
 import com.cipherwell.notezero.model.AttachmentRef
 import com.cipherwell.notezero.model.BlockDocument
 import com.cipherwell.notezero.model.ItemKind
@@ -72,6 +78,7 @@ import com.cipherwell.notezero.ui.attachments.AttachmentStrip
 import com.cipherwell.notezero.ui.attachments.AttachmentViewerScreen
 import com.cipherwell.notezero.ui.locks.LockBiometricPrompt
 import com.cipherwell.notezero.ui.locks.LockTargetKind
+import com.cipherwell.notezero.ui.locks.LockVisibility
 import com.cipherwell.notezero.ui.locks.LockedNoteGate
 import com.cipherwell.notezero.ui.locks.LockedTarget
 import com.cipherwell.notezero.ui.locks.ReauthDialog
@@ -82,7 +89,11 @@ import com.cipherwell.notezero.ui.sketch.SketchTool
 import com.cipherwell.notezero.ui.theme.LocalNoteZeroColors
 import com.cipherwell.notezero.ui.theme.NoteZeroSpacing
 import com.cipherwell.notezero.ui.theme.NoteZeroType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -123,6 +134,14 @@ fun NoteEditorScreen(
     attachmentController: AttachmentController? = null,
     /** Injectable only for tests; production uses the device presence prompt. */
     biometricPrompt: LockBiometricPrompt? = null,
+    /** Page rasterisation seam for the ink-inclusive page export; tests inject a fake. */
+    pageCapture: NotePageCapture = remember { AndroidNotePageCapture() },
+    /** SAF destination picker + write for the page export; tests inject a fake. */
+    pageExportGateway: NotePageExportGateway = rememberSafNotePageExportGateway(repository),
+    /** Flattened page encoder; tests inject a fake (Robolectric has no native PDF encoder). */
+    pageEncoder: NotePageEncoder = remember { AndroidNotePageEncoder() },
+    /** Dispatcher for the page encode; capture itself must paint the view on the main thread. */
+    exportDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     val items by repository.items.collectAsStateWithLifecycle()
     val verifiedLockedIds by repository.verifiedLockedIds.collectAsStateWithLifecycle()
@@ -170,6 +189,175 @@ fun NoteEditorScreen(
     var zoom by rememberSaveable { mutableStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     val drawing = editorMode == EditorMode.DRAW
+
+    // ---- Ink-inclusive page export (increment 25) --------------------------------
+    // The page bounds are tracked in window coordinates and rebased onto the root view for
+    // the capture; the captured bitmap lives only in memory until it reaches the
+    // user-chosen SAF destination. Nothing here logs title/body/ink.
+    val rootView = LocalView.current
+    var pageCrop by remember { mutableStateOf(Rect()) }
+    val trackPageBounds = Modifier.onGloballyPositioned { coordinates ->
+        val bounds = coordinates.boundsInWindow()
+        pageCrop = captureCropInRoot(
+            Rect(
+                bounds.left.roundToInt(),
+                bounds.top.roundToInt(),
+                bounds.right.roundToInt(),
+                bounds.bottom.roundToInt(),
+            ),
+            rootView,
+        )
+    }
+    var exportWarningOpen by remember(itemId) { mutableStateOf(false) }
+    var exportNotice by remember(itemId) { mutableStateOf<NotePageExportOutcome?>(null) }
+    var pendingExport by remember(itemId) { mutableStateOf<PendingNotePageExport?>(null) }
+    // True while the captured bitmap is being flattened off the main thread: a lock must not
+    // recycle it mid-encode (the encode finishes microseconds later and discards it itself).
+    var exportEncoding by remember(itemId) { mutableStateOf(false) }
+    val vaultStatus by repository.status.collectAsStateWithLifecycle()
+
+    /**
+     * True only when the flattened page may still be produced/written: the vault is UNLOCKED,
+     * the note is still in the index and its content is revealed to this session. The SAF
+     * picker is a separate activity, so a lock (idle/background) can land while it is open;
+     * "locked ⇒ no plaintext output" is re-checked before capture and before writing.
+     */
+    fun canExportPageNow(): Boolean {
+        if (repository.status.value != VaultStatus.UNLOCKED) return false
+        val item = repository.items.value.firstOrNull { it.id == itemId } ?: return false
+        return !LockVisibility.isItemMasked(item, repository.verifiedLockedIds.value)
+    }
+
+    /** Releases the captured raster (the only plaintext copy) and forgets the pending export. */
+    fun discardPending(pending: PendingNotePageExport) {
+        pending.discard()
+        if (pendingExport === pending) pendingExport = null
+    }
+
+    /** Picker returned: flatten the captured page in memory and write it to the chosen URI. */
+    fun handleExportDestination(pending: PendingNotePageExport, uri: Uri?) {
+        if (pendingExport !== pending) {
+            // The vault locked (or the screen was disposed) while the picker was open: the
+            // page was already discarded and nothing may be written.
+            return
+        }
+        if (uri == null) {
+            discardPending(pending)
+            exportNotice = NotePageExportOutcome.CANCELLED
+            return
+        }
+        scope.launch {
+            if (!canExportPageNow()) {
+                discardPending(pending)
+                exportNotice = NotePageExportOutcome.LOCKED
+                return@launch
+            }
+            exportEncoding = true
+            val bytes = try {
+                // PNG compression / PDF layout are CPU work; the captured bitmap is immutable.
+                withContext(exportDispatcher) {
+                    when (pending.format) {
+                        NotePageExportFormat.PNG -> pageEncoder.encodePng(pending.bitmap)
+                        NotePageExportFormat.PDF -> pageEncoder.encodePdf(pending.bitmap)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                null
+            } finally {
+                exportEncoding = false
+            }
+            // The page has been flattened: release the plaintext raster before touching disk.
+            discardPending(pending)
+            if (bytes == null || bytes.isEmpty()) {
+                exportNotice = NotePageExportOutcome.FAILED
+                return@launch
+            }
+            if (!canExportPageNow()) {
+                bytes.fill(0)
+                exportNotice = NotePageExportOutcome.LOCKED
+                return@launch
+            }
+            val written = try {
+                pageExportGateway.write(uri, bytes)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            } finally {
+                // The flattened plaintext page must not linger past the user-chosen write.
+                bytes.fill(0)
+            }
+            exportNotice = if (written) {
+                NotePageExportOutcome.WRITTEN
+            } else {
+                NotePageExportOutcome.FAILED
+            }
+        }
+    }
+
+    /** Warning confirmed with a format: capture the page viewport, then open the SAF picker. */
+    fun startPageExport(format: NotePageExportFormat) {
+        exportWarningOpen = false
+        exportNotice = null
+        if (!canExportPageNow()) {
+            exportNotice = NotePageExportOutcome.LOCKED
+            return
+        }
+        if (pendingExport != null) {
+            // One page export at a time: a second request fails closed instead of mixing rasters.
+            exportNotice = NotePageExportOutcome.FAILED
+            return
+        }
+        // Capture happens here, before the picker: the bitmap is the page exactly as shown
+        // (in Draw that includes the current zoom/pan; long notes are a viewport, not stitched).
+        val bitmap = try {
+            pageCapture.capture(rootView, Rect(pageCrop))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            null
+        }
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            bitmap?.let { runCatching { it.recycle() } }
+            exportNotice = NotePageExportOutcome.FAILED
+            return
+        }
+        val pending = PendingNotePageExport(format, bitmap)
+        pendingExport = pending
+        val name = notePageExportName(viewModel.state.value.title, format)
+        val onPicked: (Uri?) -> Unit = { uri -> handleExportDestination(pending, uri) }
+        try {
+            when (format) {
+                NotePageExportFormat.PNG -> pageExportGateway.pickPng(name, onPicked)
+                NotePageExportFormat.PDF -> pageExportGateway.pickPdf(name, onPicked)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // No SAF handler / launcher failure: no destination, nothing written.
+            discardPending(pending)
+            exportNotice = NotePageExportOutcome.FAILED
+        }
+    }
+
+    // A lock while the SAF picker is open must discard the captured page immediately. During an
+    // in-flight encode the coroutine discards it itself once the flatten returns.
+    LaunchedEffect(vaultStatus) {
+        if (vaultStatus != VaultStatus.UNLOCKED && !exportEncoding) {
+            pendingExport?.let { pending ->
+                discardPending(pending)
+                exportNotice = NotePageExportOutcome.LOCKED
+            }
+        }
+    }
+    DisposableEffect(itemId) {
+        onDispose {
+            pendingExport?.discard()
+            pendingExport = null
+        }
+    }
 
     // The body field keeps its own TextFieldValue so the table helpers can insert/edit at
     // the real cursor (a plain String value would always append at the end). External body
@@ -219,9 +407,11 @@ fun NoteEditorScreen(
         }
     }
 
-    // Back is layered: leaving Draw mode first, then the editor (phase-19 contract).
+    // Back is layered: the page-export warning first, then leaving Draw mode, then the editor.
     fun requestBack() {
-        if (editorMode == EditorMode.DRAW) {
+        if (exportWarningOpen) {
+            exportWarningOpen = false
+        } else if (editorMode == EditorMode.DRAW) {
             editorMode = EditorMode.PREVIEW
         } else {
             leave()
@@ -310,6 +500,33 @@ fun NoteEditorScreen(
                                 monospace = !monospace
                             },
                         )
+                        // Ink-inclusive page export: a flattened PNG/PDF of the page as shown,
+                        // always behind the explicit unencrypted warning. Available in every
+                        // mode (Edit/Preview/Draw) once the note is loaded and has content.
+                        val pageHasContent = state.title.isNotBlank() ||
+                            state.body.isNotBlank() || !state.ink.document.isEmpty
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.editor_export_page),
+                                    style = NoteZeroType.Callout,
+                                )
+                            },
+                            enabled = !state.loading && !state.missing &&
+                                !state.sessionCleared && pageHasContent,
+                            modifier = Modifier.testTag("editor_export_page"),
+                            onClick = {
+                                menuOpen = false
+                                exportNotice = null
+                                // Export always captures the rendered page (text + paper + ink),
+                                // not the raw Markdown source field. Edit mode switches to the
+                                // preview first; Preview/Draw keep their current rendering.
+                                if (editorMode == EditorMode.EDIT) {
+                                    editorMode = EditorMode.PREVIEW
+                                }
+                                exportWarningOpen = true
+                            },
+                        )
                         // Table row/column helpers operate on the table under the caret; they
                         // are unavailable in preview mode and when the caret is outside one.
                         val tableAtCaret = MarkdownTableEdit.tableAt(bodyField.text, bodyField.selection.start)
@@ -359,6 +576,26 @@ fun NoteEditorScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            // Non-secret page-export status (written/failed/locked/cancelled). Shown above the
+            // content so a lock that discarded the export is still explained on the cleared
+            // session placeholder; it never carries a title, body or ink.
+            exportNotice?.let { notice ->
+                Text(
+                    text = stringResource(notePageExportNoticeRes(notice)),
+                    style = NoteZeroType.Caption,
+                    color = if (notice == NotePageExportOutcome.FAILED ||
+                        notice == NotePageExportOutcome.LOCKED
+                    ) {
+                        LocalNoteZeroColors.current.dangerText
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                        .testTag("editor_export_page_notice"),
+                )
+            }
             when {
                 state.loading -> Box(
                     modifier = Modifier.fillMaxSize(),
@@ -652,7 +889,8 @@ fun NoteEditorScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .clipToBounds()
-                                    .testTag("editor_ink_viewport"),
+                                    .testTag("editor_ink_viewport")
+                                    .then(trackPageBounds),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -748,7 +986,8 @@ fun NoteEditorScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .testTag("editor_preview"),
+                                    .testTag("editor_preview")
+                                    .then(trackPageBounds),
                                 scrollState = noteScrollState,
                                 pageBackground = if (hasPaper) {
                                     {
@@ -792,7 +1031,8 @@ fun NoteEditorScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .testTag("editor_body"),
+                                    .testTag("editor_body")
+                                    .then(trackPageBounds),
                                 textStyle = if (monospace || state.kind == ItemKind.CODE_FILE) {
                                     NoteZeroType.Mono
                                 } else {
@@ -846,6 +1086,14 @@ fun NoteEditorScreen(
                     ),
                 )
             },
+        )
+    }
+
+    if (exportWarningOpen) {
+        NotePageExportWarningDialog(
+            onPng = { startPageExport(NotePageExportFormat.PNG) },
+            onPdf = { startPageExport(NotePageExportFormat.PDF) },
+            onDismiss = { exportWarningOpen = false },
         )
     }
 

@@ -773,4 +773,16 @@
     <string name="editor_ink_pan_hint">Pan mode: drag to scroll without drawing.</string>
     <string name="editor_ink_template_label">Paper</string>
 
+    <!-- Note page export with ink/paper (increment 25) -->
+    <string name="editor_export_page">Export page</string>
+    <string name="editor_export_page_warning_title">Export an UNENCRYPTED page?</string>
+    <string name="editor_export_page_warning">This saves the current note page view, including ink and paper, as a flattened image or PDF outside the vault. Anyone with the file can read it. The encrypted note stays in NoteZero.</string>
+    <string name="editor_export_page_png">PNG image</string>
+    <string name="editor_export_page_pdf">PDF document</string>
+    <string name="editor_export_page_cancel">Cancel</string>
+    <string name="editor_export_page_saved">Page exported.</string>
+    <string name="editor_export_page_failed">Could not export the page.</string>
+    <string name="editor_export_page_locked">Vault locked; the exported page was discarded.</string>
+    <string name="editor_export_page_cancelled">Export cancelled.</string>
+
 </resources>

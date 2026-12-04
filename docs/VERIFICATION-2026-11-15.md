@@ -1449,3 +1449,49 @@ branch (`onTwoFingerTransform`) feeding the same zoom/pan state as the increment
 - Ink still reflows with typed content; fixed page geometry/pagination remains the structural gap.
 - Note export/print still excludes ink/paper.
 - Pan is un-clamped; Fit resets.
+
+---
+
+## 30. Increment 25 — ink-inclusive note page export (2026-12-03)
+
+Scope: the current note page (typed content, paper, encrypted ink) can be exported as a flattened
+PNG or PDF. Contract: `docs/CONTRACTS-PHASE20.md`; implementation: `ui/editor/NotePageExport.kt`
+and `NoteEditorScreen`.
+
+### 30.1 Implementation
+
+| Check | Result |
+|---|---|
+| Entry point | editor overflow **Export page** (`editor_export_page`), enabled when loaded/non-empty in Edit/Preview/Draw. Edit switches to the rendered Preview before the warning so raw Markdown is never captured |
+| Warning | `editor_export_page_warning` title/body; PNG/PDF/cancel tags; every export is explicit; cancel writes nothing |
+| Capture | production `AndroidNotePageCapture` draws the Compose root and crops the tracked page viewport; only the rendered page (text/paper/ink) is included, not the app chrome. Viewport capture: long notes are not stitched |
+| Formats | PNG `Bitmap.compress`; PDF one A4 page (595×842 pt) with bitmap scaled/paper background; encodes off the main thread, recycles bitmaps/bytes, never throws |
+| SAF/security | two CreateDocument launchers (PNG/PDF), external-activity bracket, binary-safe truncating write. Re-checks `UNLOCKED` + item present before capture and before write; lock/cancel/failure discards and recycles; no cache/sidecar/attachment; no logging |
+| Names | `<title>-page.png/pdf`, sanitized/bounded, fallback `note-page` |
+| Tests | 6 naming JVM + 17 Robolectric flow tests; full **1561 unit / 0 failures / 126 classes**; **43/43 instrumented** |
+
+### 30.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Warning | overflow → Export page showed the explicit **UNENCRYPTED page** warning with PNG/PDF/cancel |
+| PNG | exported an inked E2E note page as `…-page.png` (1080×1195, 37,797 B); opened image visibly contained the rendered text plus the pen stroke (`66-note-page-exported-png`) |
+| PDF | exported same page as `…-page.pdf`; `pdfinfo` → **1 page, A4 595×842 pt**; `pdftoppm` rendered text + ink (`67-note-page-exported-pdf`) |
+| Edit mode | first export from Edit captured the raw Markdown (found during QA); fixed by switching Edit to Preview before capture, then re-exported and verified rendered text + ink |
+| No plaintext residue | attachment list stayed empty; app cache/attachments had no export bitmap/file; only files in the user's Downloads |
+
+### 30.3 Security + release
+
+| Check | Result |
+|---|---|
+| Offline/token | offline guard OK; token lint clean |
+| Permissions/deps | none added; only `USE_BIOMETRIC` in release manifest |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `306382a91cce266dc88013a1ff6b4336e0750e1db718159b5d4e9b0dd3c4f79c` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `20b1758db89811fd5a9812196c427f633d8879fd6da363b20ad61999d55b35ed` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 30.4 Residual
+
+- Export is a **single viewport**, not the full note/paged document; long notes are not stitched.
+- PrintManager/print intent is not wired; PDF can be printed from any PDF viewer.
+- Fixed page geometry/no-reflow anchoring remains the next structural step.

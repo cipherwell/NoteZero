@@ -19,8 +19,10 @@ Pivot increments:
   drawing while zoomed remains normalised vector ink.
 - **Increment 24 (shipped):** pinch-to-zoom + two-finger pan directly on the note page; at 100%
   the same gesture scrolls.
-- **Next:** page geometry that keeps ink fixed when typed content reflows; lasso select/move/
-  recolour; note export/print including ink; audio recording encrypted to notes; imported PDFs
+- **Increment 25 (shipped):** explicit-unencrypted **current-page PNG/PDF export including ink and
+  paper**; edit mode exports the rendered preview; viewport capture, no plaintext cache.
+- **Next:** full-note/paged export/print; fixed page geometry that keeps ink stable when typed
+  content reflows; lasso select/move/recolour; audio recording encrypted to notes; imported PDFs
   as note pages; offline handwriting search/OCR; accessibility.
 
 Guiding rules:
