@@ -9,6 +9,13 @@ Adds whole-note export and print: scroll-stitched capture at 100% zoom, one long
 multi-page A4 PDF/print, with restored scroll/zoom and the same explicit unencrypted warnings
 and no-cache rules. See the increment-27 notes below. Reproducible APK/AAB refreshed.
 
+## [0.3.0] — encrypted audio notes (2026-12-04)
+
+Record audio into a note through an explicit disclosure and runtime microphone permission; the
+AAC/M4A recording is encrypted through the existing attachment pipeline and played back in memory
+(no temp playback file, no transcription, no network). Adds `RECORD_AUDIO` (local-only) alongside
+the biometric permission; all network permissions remain stripped. See increment-32 notes below.
+
 ## [0.2.5] — accessible selection transform actions (2026-12-04)
 
 The selection action row now offers **Scale up**, **Scale down** and **Rotate** buttons in

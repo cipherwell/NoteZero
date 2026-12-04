@@ -33,8 +33,10 @@ Pivot increments:
   preview and one undo per gesture; clamped/no-op transforms.
 - **Increment 31 (shipped):** accessible **Scale up / Scale down / Rotate** selection buttons for
   TalkBack/keyboard/non-handle use.
-- **Next:** fixed page geometry that keeps ink stable when typed content reflows; audio recording
-  encrypted to notes; imported PDFs as note pages; offline handwriting search/OCR; accessibility.
+- **Increment 32 (shipped):** **encrypted audio notes** — disclosure + RECORD_AUDIO, AAC/M4A
+  encrypted attachment, in-memory playback, no network/transcription/playback cache.
+- **Next:** fixed page geometry that keeps ink stable when typed content reflows; imported PDFs
+  as note pages; offline handwriting search/OCR; accessibility; F-Droid.
 
 Guiding rules:
 - **Notes first.** The app opens on the Notes list; the workspace surfaces (Library, readers,

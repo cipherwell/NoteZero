@@ -816,4 +816,21 @@
     <string name="editor_ink_scale_down">Scale down</string>
     <string name="editor_ink_rotate_selection">Rotate</string>
 
+    <!-- Encrypted audio notes (increment 32) -->
+    <string name="attach_record_audio">Record audio</string>
+    <string name="audio_record_disclosure_title">Record audio?</string>
+    <string name="audio_record_disclosure">Audio is recorded only while you record here, stored encrypted in NoteZero, and never uploaded. NoteZero has no network permission.</string>
+    <string name="audio_record_start">Start recording</string>
+    <string name="audio_record_stop">Stop and save</string>
+    <string name="audio_record_cancel">Cancel</string>
+    <string name="audio_recording_status">Recording… %1$s</string>
+    <string name="audio_record_imported">Audio saved encrypted.</string>
+    <string name="audio_record_failed">Could not save the recording.</string>
+    <string name="audio_record_permission_denied">Microphone permission is required to record audio.</string>
+    <string name="audio_record_too_large">Recording is too long or too large.</string>
+    <string name="audio_play">Play audio</string>
+    <string name="audio_pause">Pause audio</string>
+    <string name="audio_player_close">Close audio</string>
+    <string name="audio_player_title">Recording</string>
+
 </resources>

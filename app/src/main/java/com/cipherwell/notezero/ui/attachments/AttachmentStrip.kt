@@ -34,12 +34,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +60,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cipherwell.notezero.data.VaultStatus
 import com.cipherwell.notezero.model.AttachmentRef
 import com.cipherwell.notezero.ui.components.common.NzIconButton
 import com.cipherwell.notezero.ui.theme.LocalNoteZeroColors
@@ -61,6 +68,7 @@ import com.cipherwell.notezero.ui.theme.NoteZeroShapes
 import com.cipherwell.notezero.ui.theme.NoteZeroSpacing
 import com.cipherwell.notezero.ui.theme.NoteZeroType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -78,6 +86,12 @@ import kotlinx.coroutines.withContext
  * Accessibility: 48dp targets, image thumbnails carry the display name as their content
  * description, and errors are announced politely (the text itself carries the meaning,
  * never colour alone).
+ *
+ * Encrypted audio (increment 32): **Record audio** is gated behind an explicit disclosure
+ * dialog and only then a runtime microphone-permission prompt. Stop imports the encoded
+ * bytes through [AttachmentController.importAudio] (encrypted, zeroed afterwards); cancel
+ * or dismissing the recording dialog discards without importing. Recording is cancelled on
+ * background/lock/disposal, so no plaintext capture outlives the editor.
  */
 @Composable
 fun AttachmentStrip(
@@ -86,11 +100,86 @@ fun AttachmentStrip(
     attachments: List<AttachmentRef>,
     onOpen: (AttachmentRef) -> Unit,
     modifier: Modifier = Modifier,
+    recorder: AudioRecorder = rememberAudioRecorder(),
+    audioPermission: AudioPermission = rememberAudioPermission(),
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
+    val recorderState by recorder.state.collectAsStateWithLifecycle()
+    val vaultStatus by controller.vaultStatus.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var menuOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<AttachmentRef?>(null) }
+    var disclosureOpen by remember { mutableStateOf(false) }
+    var recordingOpen by remember { mutableStateOf(false) }
+    var permissionDenied by remember { mutableStateOf(false) }
+    var recordFailed by remember { mutableStateOf(false) }
+
+    /** Starts capture; callers have already cleared the disclosure/permission gates. */
+    val startRecording: () -> Unit = {
+        permissionDenied = false
+        recordFailed = false
+        scope.launch {
+            if (recorder.start()) {
+                recordingOpen = true
+            } else {
+                recordFailed = true
+            }
+        }
+    }
+
+    /** Discards the in-flight capture; nothing is imported and no temp data survives. */
+    val cancelRecording: () -> Unit = {
+        recordingOpen = false
+        recorder.cancel()
+    }
+
+    /** Finalizes capture and imports the encrypted attachment exactly once. */
+    val stopRecording: () -> Unit = {
+        val durationMs = (recorder.state.value as? AudioRecorderState.Recording)?.durationMs ?: 0L
+        scope.launch {
+            val bytes = recorder.stop()
+            recordingOpen = false
+            if (bytes == null) {
+                recordFailed = true
+            } else {
+                controller.importAudio(noteId, bytes, durationMs)
+            }
+        }
+    }
+
+    // Backgrounding or disposing the editor must never keep the microphone active.
+    DisposableEffect(lifecycleOwner, recorder) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                recordingOpen = false
+                recorder.cancel()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            recorder.cancel()
+        }
+    }
+
+    // A vault lock discards any in-progress recording immediately (no plaintext capture).
+    LaunchedEffect(vaultStatus) {
+        if (vaultStatus != VaultStatus.UNLOCKED) {
+            recordingOpen = false
+            disclosureOpen = false
+            recorder.cancel()
+        }
+    }
+
+    // A recorder-side failure closes the dialog and explains it without leaking content.
+    LaunchedEffect(recorderState) {
+        if (recordingOpen && recorderState is AudioRecorderState.Failed) {
+            recordingOpen = false
+            recordFailed = true
+        }
+    }
 
     val photoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -176,6 +265,20 @@ fun AttachmentStrip(
                             }
                         },
                     )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.attach_record_audio),
+                                style = NoteZeroType.Callout,
+                            )
+                        },
+                        modifier = Modifier.testTag("attachment_record_audio"),
+                        onClick = {
+                            menuOpen = false
+                            // Disclosure first; the microphone is never touched from the menu.
+                            disclosureOpen = true
+                        },
+                    )
                 }
             }
         }
@@ -215,6 +318,31 @@ fun AttachmentStrip(
                     .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("attachment_error"),
+            )
+        }
+
+        if (permissionDenied) {
+            Text(
+                text = stringResource(R.string.audio_record_permission_denied),
+                style = NoteZeroType.Caption,
+                color = LocalNoteZeroColors.current.dangerText,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("audio_record_permission_denied"),
+            )
+        }
+        if (recordFailed) {
+            Text(
+                text = stringResource(R.string.audio_record_failed),
+                style = NoteZeroType.Caption,
+                color = LocalNoteZeroColors.current.dangerText,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NoteZeroSpacing.l, vertical = NoteZeroSpacing.xs)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("audio_record_failed"),
             )
         }
     }
@@ -260,6 +388,30 @@ fun AttachmentStrip(
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             shape = NoteZeroShapes.sheet,
+        )
+    }
+
+    if (disclosureOpen) {
+        AudioRecordDisclosureDialog(
+            onDismiss = { disclosureOpen = false },
+            onConfirm = {
+                disclosureOpen = false
+                if (audioPermission.isGranted()) {
+                    startRecording()
+                } else {
+                    audioPermission.request { granted ->
+                        if (granted) startRecording() else permissionDenied = true
+                    }
+                }
+            },
+        )
+    }
+
+    if (recordingOpen) {
+        AudioRecordingDialog(
+            state = recorderState,
+            onStop = stopRecording,
+            onCancel = cancelRecording,
         )
     }
 }
@@ -321,6 +473,12 @@ private fun AttachmentThumbnail(
     ref: AttachmentRef,
 ) {
     val bitmap by produceState<Bitmap?>(initialValue = null, ref.id, noteId) {
+        // Audio chips show a type badge: there is no image to decode, and decrypting the
+        // whole recording just to fail a bitmap decode would put plaintext in the heap.
+        if (AudioFormat.isAudio(ref.mimeType)) {
+            value = null
+            return@produceState
+        }
         val bytes = controller.loadBytes(noteId, ref.id)
         value = if (bytes != null) {
             withContext(Dispatchers.Default) {

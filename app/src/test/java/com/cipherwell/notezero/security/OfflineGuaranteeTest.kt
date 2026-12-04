@@ -9,9 +9,10 @@ import java.io.File
 /**
  * Offline guarantee as a unit test (runs on every CI build without a device).
  *
- * The manifest is the enforcement point: NoteZero must declare exactly one permission
- * (USE_BIOMETRIC) and must keep the explicit `tools:node="remove"` entries for the
- * network permissions so a future transitive dependency cannot smuggle them back in.
+ * The manifest is the enforcement point: NoteZero must declare only USE_BIOMETRIC and the local
+ * microphone permission (RECORD_AUDIO) for encrypted audio notes, and must keep the explicit
+ * `tools:node="remove"` entries for the network permissions so a future transitive dependency
+ * cannot smuggle them back in.
  * The source scan mirrors scripts/check-offline.sh for IDE/test visibility.
  */
 class OfflineGuaranteeTest {
@@ -20,9 +21,13 @@ class OfflineGuaranteeTest {
     private val manifest: String = File(appDir, "src/main/AndroidManifest.xml").readText()
 
     @Test
-    fun `only USE_BIOMETRIC permission is declared`() {
+    fun `only local permissions are declared and no network permission`() {
         val declared = permissionNames(manifest)
-        assertEquals("NoteZero must declare exactly USE_BIOMETRIC", listOf("USE_BIOMETRIC"), declared)
+        assertEquals(
+            "NoteZero must declare only local biometric + microphone permissions",
+            listOf("RECORD_AUDIO", "USE_BIOMETRIC"),
+            declared,
+        )
     }
 
     @Test

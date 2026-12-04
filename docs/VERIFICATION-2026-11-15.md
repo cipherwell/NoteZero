@@ -1787,3 +1787,46 @@ small handles. No permission/payload change.
 - Accessibility remains partial: canvas handles/drawing are not TalkBack-operable; the action
   buttons provide a fallback for transforms only.
 - Fixed page geometry/no-reflow, audio/media, OCR, F-Droid remain.
+
+---
+
+## 38. Increment 32 / v0.3.0 — encrypted audio notes (2026-12-04)
+
+Scope: opt-in local audio recording attached to notes, stored encrypted, played in memory.
+Contract: `docs/CONTRACTS-PHASE25.md`.
+
+### 38.1 Implementation
+
+| Check | Result |
+|---|---|
+| Permission | `RECORD_AUDIO` + optional microphone feature; INTERNET/NETWORK_STATE still stripped. OfflineGuaranteeTest now allows exactly the two local permissions; disclosure dialog before the runtime request; denial notice |
+| Recorder | injectable `AudioRecorder`; production MediaRecorder AAC mono MPEG_4 to an app-private cache temp while recording; 10-min/10 MiB caps; stop reads bytes then zeros/deletes temp; cancel/error delete; foreground-only, cancelled on background/dispose/lock |
+| Storage | new `AttachmentController.importAudio` through the existing encrypted attachment pipeline (MIME `audio/mp4`, `Recording-<timestamp>.m4a`); no model/payload change; bytes zeroed after import |
+| Playback | audio attachment opens full-screen player; decrypts via `loadBytes` into memory and uses a custom `MediaDataSource`/MediaPlayer; play/pause/close; no decrypted temp file |
+| Tests | 10 Robolectric audio tests; full **1649 unit / 0 failures / 131 classes**; **43/43 instrumented** |
+
+### 38.2 Emulator device QA (measured)
+
+| Step | Evidence |
+|---|---|
+| Disclosure/permission | Attachment menu → **Record audio** → disclosure → system “Allow NoteZero to record audio?” → While using the app |
+| Record | recording dialog showed elapsed `Recording… 0:02`; Stop and save |
+| Encrypted attachment | `Recording-1796423629169.m4a` appeared in Attachments (`76-note-audio-attachment`) |
+| Playback | tapping the audio chip opened the player and **Play audio → Pause audio** (`75-note-audio-player`); no cache/temp audio file found |
+| Lock/dispose | recorder/player are cancelled/stopped on ON_STOP, disposal and vault lock (Robolectric tests) |
+
+### 38.3 Security/release
+
+| Check | Result |
+|---|---|
+| Manifest | only `USE_BIOMETRIC` + `RECORD_AUDIO`; no network permissions |
+| Offline/token | offline guard OK; token lint clean |
+| Reproducible APK | **REPRODUCIBLE** — sha256 `5f130cdbd4b58c982f338048949e11cfb312035934680f4857b418fbb7d785e1` |
+| Reproducible AAB | **REPRODUCIBLE** — sha256 `5184236aded1967f6c1d6b5959c371d4e24ab39c932c3b9310a117c72d8b2af1` |
+| Artifacts | release APK/AAB + SHA256SUMS refreshed; cert unchanged |
+
+### 38.4 Residual
+
+- No transcription/waveform editing/background or lock-screen recording.
+- Rotation/background cancels the recording rather than resuming.
+- Fixed page geometry/no-reflow, imported PDFs as pages, OCR/accessibility, F-Droid remain.

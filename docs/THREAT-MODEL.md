@@ -460,3 +460,15 @@ detailed per-blob design in `docs/ATTACHMENTS.md` §9 (audit D4).
 See `SECURITY.md` (Lead-owned) for the disclosure process. Do not file public issues for
 vulnerabilities. No accounts, no telemetry: a report is the only channel, keep it offline
 and encrypted where possible.
+
+### 3.9.12 Encrypted audio recordings (increment 32)
+
+Audio recording is opt-in and foreground-only: a disclosure dialog precedes the runtime
+`RECORD_AUDIO` permission; the recorder writes AAC/M4A to an app-private cache temp file only
+while recording, then reads it, zeroes and deletes the temp immediately, and imports the bytes
+through the existing encrypted attachment pipeline (AES-256-GCM, AAD-bound, 10 MiB attachment
+limit). Playback decrypts the attachment into memory and feeds a `MediaDataSource` to
+`MediaPlayer`; no decrypted audio file is created. Backgrounding, editor disposal or a vault lock
+cancels recording/stops playback. There is no network, cloud transcription, background recording
+or lock-screen recording; INTERNET/NETWORK_STATE remain stripped and the offline audit still
+fails on any networking.

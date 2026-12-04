@@ -62,6 +62,7 @@ CI runs `assembleDebug`, `testDebugUnitTest`, and `check-offline.sh --gradle` on
 | Selection move/duplicate | model + Robolectric | Drag-inside moves once/preserves selection; outside lassos; duplicate selects copies; undo |
 | Selection scale/rotate | model + Robolectric | Corner scale/rotate handles, live preview, one undo, clamp/no-op, preserve selection |
 | Accessible transform actions | Robolectric | Scale up/down + Rotate buttons transform selection and keep it selected |
+| Encrypted audio | 10 Robolectric | Disclosure/permission denial, record→encrypted attachment, cancel, in-memory playback, lock handling |
 | `SketchExportNamingTest` + `SketchStudioExportTest` | 8 + 10 | Filename bounds/fallbacks; warning/empty/cancel/write current-document/lock flow with fake renderer+gateway |
 | Instrumented `SketchExportInstrumentedTest` | 5 | Real PNG signature/decode/bounds, real PDF one A4 page via PdfRenderer, empty fail-closed, hostile input, no plaintext cache |
 
@@ -106,7 +107,7 @@ CI runs `assembleDebug`, `testDebugUnitTest`, and `check-offline.sh --gradle` on
 | `ui.code.CodeQuickOpenTest` + `CodeQuickOpenScreenTest` | 7 + 7 | Filtering/ordering, locked/hidden exclusion, dialog open/empty state, opening activates/creates a tab |
 | `ui.code.CodeTemplatesTest` + `NewCodeFileDialogTest` | 5 + 9 | Template name/extension/body swaps, format/template mismatch -> blank body, cancel creates nothing |
 | `ui.code.CodeEditorScreenTest` / `CodeEditorViewModelTest` / `CodeWorkspaceViewModelTest` | 17 / 37 / 26 | Split-preview gating, editor behaviour unchanged, workspace create-body/quick-open state, existing tags |
-| Full suite | **1639 / 0 failures / 130 classes** | No regressions in notes/reader/PDF/workspace/library suites |
+| Full suite | **1649 / 0 failures / 131 classes** | No regressions in notes/reader/PDF/workspace/library suites |
 
 ## Backup-flow tests (Phase-2 SAF gap)
 
@@ -144,11 +145,11 @@ Commands:
   logs, auto-lock triggers on background/timeout; the SAF picker background is deferred
   without cancelling the idle timeout and later background locks still lock.
 
-## Current measured baseline (2026-12-04, increment 31)
+## Current measured baseline (2026-12-04, increment 32)
 
 | Suite | Command | Result |
 |---|---|---|
-| Unit (JVM + Robolectric) | `./gradlew :app:testDebugUnitTest` | **1639 tests / 0 failures / 0 errors / 0 skipped** (130 classes) |
+| Unit (JVM + Robolectric) | `./gradlew :app:testDebugUnitTest` | **1649 tests / 0 failures / 0 errors / 0 skipped** (131 classes) |
 | Instrumented (emulator) | `adb shell am instrument -w com.cipherwell.notezero.test/androidx.test.runner.AndroidJUnitRunner` | **OK (43 tests)** incl. the note-ink E2E flow |
 | Offline guarantee | `./scripts/check-offline.sh --gradle` | exit 0 |
 | Release signing | `apksigner verify --print-certs app-release.apk` | NoteZero upload key SHA-256 `FA:CA:DD:67:…:92:78` |

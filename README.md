@@ -6,7 +6,7 @@
 underneath.** No account. No cloud. No network permission. Your notes never leave the device
 except through your own encrypted backup or an explicit unencrypted export you confirm.
 
-> Status: **v0.2.5 ink selection accessibility (increment 31)** — 2026-12-04.
+> Status: **v0.3.0 audio notes (increment 32)** — 2026-12-04.
 > NoteZero is now built around **one note canvas**, inspired by Notability's interaction model
 > but fully local and encrypted: typed Markdown notes now carry an **encrypted vector ink layer
 > drawn directly over the note** — pen, highlighter, eraser, lasso and shapes — with undo/redo,
@@ -16,7 +16,7 @@ except through your own encrypted backup or an explicit unencrypted export you c
 > creation were removed. Imported PDFs/EPUBs and existing legacy drawings remain readable,
 > annotatable and exportable.
 >
-> Builds are green: **1639 unit tests / 0 failures / 130 classes** and **43/43 instrumented
+> Builds are green: **1649 unit tests / 0 failures / 131 classes** and **43/43 instrumented
 > tests** (including the new note-ink E2E flow); signed **APK + AAB releases are byte-for-byte
 > reproducible**. Product research, deliberate differences and the next note-first phases are in
 > [docs/NOTABILITY-PIVOT.md](docs/NOTABILITY-PIVOT.md); contracts in
@@ -35,6 +35,7 @@ except through your own encrypted backup or an explicit unencrypted export you c
 ![Whole-note long PNG with ink](docs/screenshots/70-whole-note-export-png.png)
 ![Ink lasso selection with actions](docs/screenshots/72-note-ink-lasso-selection.png)
 ![Moved and duplicated ink selection](docs/screenshots/74-note-ink-move-duplicate.png)
+![Encrypted audio player](docs/screenshots/75-note-audio-player.png)
 ![Create menu now only offers Note and Code](docs/screenshots/60-create-sheet-note-code.png)
 
 - **Typed note first**: the existing Markdown editor/preview remains the base layer.
@@ -77,9 +78,9 @@ except through your own encrypted backup or an explicit unencrypted export you c
 
 ## Security posture
 
-- The only Android permission is `USE_BIOMETRIC`; the manifest removes `INTERNET` and
-  `ACCESS_NETWORK_STATE`; the offline audit fails the build if a dependency or source introduces
-  networking.
+- Permissions are local-only: `USE_BIOMETRIC` and `RECORD_AUDIO` (opt-in encrypted note audio).
+  The manifest removes `INTERNET`/`ACCESS_NETWORK_STATE`; the offline audit fails the build if a
+  dependency or source introduces networking. Audio is never transcribed or uploaded.
 - Ink is **content of the note**: inside the GCM envelope, preserved by `saveItem`, included in
   encrypted backups, never in a plaintext Room column.
 - No account, telemetry, analytics, cloud AI, sync or third-party document service; imported

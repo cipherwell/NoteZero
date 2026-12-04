@@ -65,6 +65,13 @@ class AttachmentController(
     private val _state = MutableStateFlow<AttachmentUiState>(AttachmentUiState.Idle)
     val state: StateFlow<AttachmentUiState> = _state.asStateFlow()
 
+    /**
+     * Vault lifecycle as seen by the attachment UI. The audio strip/player observe it so a
+     * lock mid-recording or mid-playback cancels capture and stops playback immediately,
+     * leaving no decrypted bytes reachable.
+     */
+    val vaultStatus: StateFlow<VaultStatus> get() = repository.status
+
     // =========================================================================
     // Pickers (each one brackets an external activity)
     // =========================================================================
@@ -186,6 +193,66 @@ class AttachmentController(
                 source = it,
             )
         }
+    }
+
+    // =========================================================================
+    // Audio import (in-memory AAC/MPEG_4, no picker)
+    // =========================================================================
+
+    /**
+     * Imports recorder bytes as a normal encrypted attachment — the same storage path as a
+     * picked file or a rendered drawing, with no external-activity bracket because no other
+     * activity is launched.
+     *
+     * [m4aBytes] is handed over exactly once through [AttachmentSource.open] (a wiping
+     * stream); the array is zeroed as soon as the repository closes the stream, and it is
+     * zeroed on every local pre-check rejection too. The display name is fixed-shape
+     * (`Recording-<timestamp>.m4a`), the MIME is [AudioFormat.MIME_TYPE] and the declared
+     * size is the byte count, so the existing per-note count, 10 MiB and vault-quota checks
+     * apply unchanged.
+     *
+     * [durationMs] is recorder metadata for the caller/UI only: it is deliberately not
+     * persisted and does not change the encrypted payload (audio is a normal attachment).
+     */
+    fun importAudio(noteId: String, m4aBytes: ByteArray, durationMs: Long) {
+        if (m4aBytes.isEmpty()) {
+            // A recorder that produced nothing must never create an empty attachment.
+            m4aBytes.fill(0)
+            _state.value = AttachmentUiState.Error(AttachmentErrorKind.IO)
+            return
+        }
+        if (m4aBytes.size.toLong() > AttachmentLimits.MAX_ATTACHMENT_BYTES) {
+            m4aBytes.fill(0)
+            _state.value = AttachmentUiState.Error(AttachmentErrorKind.TOO_LARGE)
+            return
+        }
+        // Mirror the synchronous guards of importSource so a rejected import still zeroes
+        // the caller-owned plaintext array instead of leaving it in the heap.
+        if (!isUnlocked()) {
+            m4aBytes.fill(0)
+            _state.value = AttachmentUiState.Error(AttachmentErrorKind.LOCKED)
+            return
+        }
+        val item = repository.items.value.firstOrNull { it.id == noteId }
+        if (item == null) {
+            m4aBytes.fill(0)
+            _state.value = AttachmentUiState.Error(AttachmentErrorKind.NOTE_MISSING)
+            return
+        }
+        if (item.attachments.size >= AttachmentLimits.MAX_ATTACHMENTS_PER_NOTE) {
+            m4aBytes.fill(0)
+            _state.value = AttachmentUiState.Error(AttachmentErrorKind.TOO_MANY)
+            return
+        }
+        importSource(
+            noteId,
+            AttachmentSource(
+                displayName = AudioFormat.fileName(System.currentTimeMillis()),
+                mimeType = AudioFormat.MIME_TYPE,
+                declaredSizeBytes = m4aBytes.size.toLong(),
+                open = { WipingByteArrayInputStream(m4aBytes) },
+            ),
+        )
     }
 
     // =========================================================================

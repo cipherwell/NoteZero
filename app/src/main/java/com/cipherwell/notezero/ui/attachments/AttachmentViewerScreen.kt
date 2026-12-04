@@ -64,6 +64,10 @@ import kotlinx.coroutines.withContext
  * is written when viewing (FLAG_SECURE is app-wide). "Export decrypted copy" is the one
  * explicit path that creates plaintext outside the vault, so it is gated behind a
  * warning dialog that says exactly that, and only then launches SAF `CreateDocument`.
+ *
+ * Audio attachments (`audio/` MIME prefix) are routed to [AudioAttachmentScreen], which streams the
+ * decrypted bytes through MediaPlayer in memory — there is no temp file and no export
+ * shortcut on that screen. Every non-audio attachment keeps the behaviour below unchanged.
  */
 @Composable
 fun AttachmentViewerScreen(
@@ -72,7 +76,20 @@ fun AttachmentViewerScreen(
     attachment: AttachmentRef,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    playerFactory: (ByteArray) -> AudioPlayer = { MediaPlayerAudioPlayer(it) },
 ) {
+    if (AudioFormat.isAudio(attachment.mimeType)) {
+        AudioAttachmentScreen(
+            controller = controller,
+            noteId = noteId,
+            attachment = attachment,
+            onClose = onClose,
+            playerFactory = playerFactory,
+            modifier = modifier,
+        )
+        return
+    }
+
     val context = LocalContext.current
     val controllerState by controller.state.collectAsStateWithLifecycle()
 
